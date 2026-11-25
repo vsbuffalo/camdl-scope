@@ -1,7 +1,7 @@
 {
  "status": 200,
  "body": {
-  "baseline": "sir-36094e16ba5e~seed_1-adebd4f6798c",
+  "baseline": "sir-355f8df60419~seed_1-de88f37484fe",
   "commensurable": true,
   "metrics": [
    "elpd",
@@ -34,7 +34,7 @@
     "mean_crps": 8.59204,
     "overconfident": false,
     "pit_cov90": 0.95,
-    "run_id": "sir-36094e16ba5e~seed_1-adebd4f6798c",
+    "run_id": "sir-355f8df60419~seed_1-de88f37484fe",
     "se_delta_elpd": null,
     "t_score": 20
    },
@@ -51,7 +51,7 @@
     "mean_crps": 28.2619,
     "overconfident": false,
     "pit_cov90": 0.95,
-    "run_id": "sir_nb-9f2e5e067ab9~seed_1-6bd85b7d8e60",
+    "run_id": "sir_nb-db7f00e5dd86~seed_1-47edc7cef3a2",
     "se_delta_elpd": 4.48572,
     "t_score": 20
    }

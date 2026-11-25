@@ -207,7 +207,7 @@ def test_optimizer_leaf_takes_camdls_gate_not_a_rhat_verdict(tmp_path):
 
 
 def test_no_events_and_no_camdl_is_not_recorded_never_ok(tmp_path, monkeypatch):
-    monkeypatch.setattr(V.shutil, "which", lambda _: None)
+    monkeypatch.setattr(V.camdl_cli, "resolved", lambda: None)
     kit = StoreKit.create(tmp_path)
     leaf = kit.fit_run(kit.problem())
     assert V.read_run_status(leaf) == "completed"
@@ -216,7 +216,7 @@ def test_no_events_and_no_camdl_is_not_recorded_never_ok(tmp_path, monkeypatch):
 
 
 def test_no_events_falls_back_to_camdls_own_summary(tmp_path, monkeypatch):
-    monkeypatch.setattr(V.shutil, "which", lambda _: "/fake/camdl")
+    monkeypatch.setattr(V.camdl_cli, "resolved", lambda: "/fake/camdl")
     V._summary_text.cache_clear()
     doc = json.loads(_summary_doc(5, 1.02))
     doc["leaves"] = [doc["leaves"][0]]
@@ -228,7 +228,7 @@ def test_no_events_falls_back_to_camdls_own_summary(tmp_path, monkeypatch):
 
 
 def test_an_unknown_summary_version_from_camdl_is_shown_as_refused(tmp_path, monkeypatch):
-    monkeypatch.setattr(V.shutil, "which", lambda _: "/fake/camdl")
+    monkeypatch.setattr(V.camdl_cli, "resolved", lambda: "/fake/camdl")
     monkeypatch.setattr(V, "_summary_text", lambda leaf, stamp, camdl: _summary_doc(9, 1.0))
     v = V.leaf_verdict(tmp_path)
     assert v.kind == "unreadable" and "9" in v.text
@@ -388,7 +388,7 @@ def test_an_infinite_rhat_reaches_the_wire_as_inf_text(store):
 
 def test_a_leaf_without_a_persisted_verdict_is_shown_as_unrecorded(store, monkeypatch):
     (_seed(store) / "events.jsonl").unlink()
-    monkeypatch.setattr(V.shutil, "which", lambda _: None)
+    monkeypatch.setattr(V.camdl_cli, "resolved", lambda: None)
     d = _client().get(f"/api/runs/{RUN_DIR}/diagnostics").json()
     assert d["verdict"]["kind"] == "not_recorded" and d["verdict"]["status"] == "neutral"
 

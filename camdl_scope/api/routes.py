@@ -31,8 +31,7 @@ from .. import particles as particles_mod
 from .. import diagnostics as diag_mod
 from .. import ingest
 from .. import mle as mle_mod
-from .. import model_graph as model_graph_mod
-from .. import model_render as model_render_mod
+from .. import model_source as model_source_mod
 from .. import predictive
 from .. import sims as sims_mod
 from .. import storeinfo
@@ -683,8 +682,8 @@ def _run_detail(meta: RunMeta, rs: RunState, predict: str | None = None) -> RunD
             Calendar(origin=cal.origin, time_unit=cal.time_unit, days_per_unit=cal.days_per_unit)
             if cal is not None else None
         ),
-        has_model_render=model_render_mod.has_model_render(meta.problem_dir),
-        has_model_graph=model_graph_mod.has_model_graph(meta.problem_dir),
+        has_model_render=_has_model_file(_store(), meta, "render"),
+        has_model_graph=_has_model_file(_store(), meta, "graph"),
         algorithm_config=dict(meta.algorithm_config),
     )
 
@@ -1268,36 +1267,45 @@ def get_source(run_id: str) -> SourceResponse:
     )
 
 
-@router.get("/runs/{run_id}/model-render", response_model=ModelRender)
-def get_model_render(run_id: str) -> ModelRender:
-    """The run's structured model math (``model.render.json``) for the rendered
-    model view — parameters, definitions, reactions, and ODEs as KaTeX-safe
-    strings. 404 when the run predates the artifact (the Source tab then shows
-    only the raw source)."""
+def _has_model_file(root: Path, meta: RunMeta, name: model_source_mod.SourceFile) -> bool:
+    return isinstance(model_source_mod.locate(root, meta.leaf_dir, name), model_source_mod.Found)
+
+
+def _model_file(run_id: str, name: model_source_mod.SourceFile) -> dict:
+    """The run's model-source file ``name``, parsed. 404 when the run is
+    unknown or its model source holds no such file (a model given as IR has no
+    render or graph; camdlc failed to render it); 502 with camdl's reason when
+    camdl could not answer or the file is unreadable."""
     store = _store()
     meta = _find_meta(store, run_id)
     if meta is None:
         raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
-    raw = model_render_mod.read_model_render(meta.problem_dir)
-    if raw is None:
-        raise HTTPException(status_code=404, detail=f"no model.render.json for run: {run_id}")
-    return ModelRender.model_validate(raw)
+    match model_source_mod.locate(store, meta.leaf_dir, name):
+        case model_source_mod.Found(path=path):
+            try:
+                return model_source_mod.read_object(path)
+            except ValueError as e:
+                raise HTTPException(status_code=502, detail=str(e)) from e
+        case model_source_mod.Absent(reason=reason):
+            raise HTTPException(status_code=404, detail=reason)
+        case model_source_mod.LookupFailed(reason=reason):
+            raise HTTPException(status_code=502, detail=reason)
+
+
+@router.get("/runs/{run_id}/model-render", response_model=ModelRender)
+def get_model_render(run_id: str) -> ModelRender:
+    """The run's structured model math (``model.render.json``) for the rendered
+    model view: parameters, definitions, reactions and ODEs as KaTeX strings.
+    404 when its model has none (the Source tab then shows the raw source)."""
+    return ModelRender.model_validate(_model_file(run_id, "render"))
 
 
 @router.get("/runs/{run_id}/model-graph", response_model=ModelGraph)
 def get_model_graph(run_id: str) -> ModelGraph:
     """The run's compartmental flow graph (``model.graph.json``) for the Model
-    tab's diagram — base compartments, plates, transition edges (KaTeX rates),
-    and mean-field couplings. 404 when the run predates the artifact (the Model
-    tab then shows only the equations / raw source)."""
-    store = _store()
-    meta = _find_meta(store, run_id)
-    if meta is None:
-        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
-    raw = model_graph_mod.read_model_graph(meta.problem_dir)
-    if raw is None:
-        raise HTTPException(status_code=404, detail=f"no model.graph.json for run: {run_id}")
-    return ModelGraph.model_validate(raw)
+    tab's diagram: base compartments, plates, transition edges (KaTeX rates) and
+    mean-field couplings. 404 when its model has none."""
+    return ModelGraph.model_validate(_model_file(run_id, "graph"))
 
 
 # ---------------------------------------------------------------------------

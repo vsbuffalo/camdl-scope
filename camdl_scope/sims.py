@@ -23,13 +23,16 @@ the model's calendar (:func:`read_sim_model`).
 
 from __future__ import annotations
 
-import re
+import json
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import polars as pl
 
-from . import store
+from . import model_source, store
+
+_log = logging.getLogger(__name__)
 
 #: A simulation cell's kind, and the depth of its folder below the kind's
 #: directory (model, settings, params, scenario, then the cell).
@@ -64,8 +67,10 @@ class SimMeta:
     status: str
     members: list[SimMember] = field(default_factory=list)
     updated_at: float = 0.0
-    #: The compiled model's folder (``source.camdl``, ``model.ir.json``).
-    model_dir: Path | None = None
+    #: The store the sim is in, and one of its cells: what camdl is asked for
+    #: the model source (:func:`read_sim_model`).
+    store_root: Path | None = None
+    cell_folder: Path | None = None
 
 
 def _sweep_labels(param_sets: list[dict[str, str]], fallbacks: list[str]) -> list[str]:
@@ -91,7 +96,6 @@ class _Cell:
     params: dict[str, str]
     scenario: str
     seed: str
-    model_run_id: str
 
 
 def _read_cell(folder: Path) -> _Cell | None:
@@ -102,13 +106,11 @@ def _read_cell(folder: Path) -> _Cell | None:
     values = (body.get("params") or {}).get("values") or {}
     names = (body.get("scenario") or {}).get("names") or []
     seed = (body.get("seed") or {}).get("seed")
-    model = body.get("model") or {}
     return _Cell(
         folder=folder,
         params={str(k): f"{v:g}" if isinstance(v, (int, float)) else str(v) for k, v in values.items()},
         scenario=",".join(str(n) for n in names),
         seed="" if seed is None else str(seed),
-        model_run_id=str(model.get("run_id") or ""),
     )
 
 
@@ -136,7 +138,6 @@ def discover_sims(root: Path) -> list[SimMeta]:
             by_id[ident.run_id] = folder
             if rec.invocation is not None:
                 by_inv.setdefault(rec.invocation, []).append(folder)
-    models = store.folders_by_id(root, "compiled_model", 1)
     liveness = store.Liveness.read(root)
     sims: list[SimMeta] = []
     for inv in store.read_invocations(root):
@@ -154,13 +155,12 @@ def discover_sims(root: Path) -> list[SimMeta]:
             for i, c in enumerate(cells)
         ]
         newest = max(((c.folder / "traj.tsv").stat().st_mtime for c in cells), default=0.0)
-        model_dir = models.get(cells[0].model_run_id)
         args = inv.given.get("args") if isinstance(inv.given.get("args"), dict) else {}
         model = str(args.get("model") or "")
         sims.append(SimMeta(
             sim_id=str(inv.seq), model=Path(model).stem if model else "",
             status=_sim_status(inv, liveness), members=members, updated_at=newest,
-            model_dir=model_dir,
+            store_root=root, cell_folder=cells[0].folder,
         ))
     sims.sort(key=lambda s: s.updated_at, reverse=True)
     return sims
@@ -168,41 +168,36 @@ def discover_sims(root: Path) -> list[SimMeta]:
 
 @dataclass(frozen=True)
 class SimModel:
-    """Model facts read from a sim's source ``.camdl`` (via provenance): the time
-    calendar (dates) and the exact compartment names (so column totals group on
-    the real states, not a heuristic). Any field is None/empty when unreadable."""
+    """Model facts from the model's ``declared.json``: the time calendar (dates)
+    and the exact compartment names (so column totals group on the real states,
+    not a heuristic). Any field is None/empty when unreadable."""
 
     origin: str | None = None
     time_unit: str = "days"
     states: list[str] = field(default_factory=list)
 
 
-_ORIGIN_RE = re.compile(r'origin\s*=\s*date\(\s*"([^"]+)"\s*\)')
-_TIME_UNIT_RE = re.compile(r"time_unit\s*=\s*'?([A-Za-z_]+)")
-_COMPARTMENTS_RE = re.compile(r"compartments\s*\{([^}]*)\}")
-
-
 def read_sim_model(sim: SimMeta) -> SimModel:
-    """Parse the sim's model source (the compiled model's ``source.camdl``) for
-    its origin/time_unit and compartment list. Read-only, self-contained (no
-    ``camdl`` subprocess); an empty :class:`SimModel` when it cannot be read."""
-    if sim.model_dir is None:
+    """The sim's time unit, date origin and base compartments, from the
+    ``declared.json`` of the model source camdl names for one of its cells (a
+    sim's cells share a model). An empty :class:`SimModel` when camdl cannot
+    name it, with the reason logged."""
+    if sim.store_root is None or sim.cell_folder is None:
+        return SimModel()
+    found = model_source.locate(sim.store_root, sim.cell_folder, "declared")
+    if not isinstance(found, model_source.Found):
+        _log.warning("no declared model for sim %s: %s", sim.sim_id, found.reason)
         return SimModel()
     try:
-        text = (sim.model_dir / "source.camdl").read_text()
-    except OSError:
+        declared = json.loads(found.path.read_text())
+    except (OSError, json.JSONDecodeError) as e:
+        _log.warning("unreadable %s: %s", found.path, e)
         return SimModel()
-    text = re.sub(r"#.*", "", text)  # strip comments before matching
-    om = _ORIGIN_RE.search(text)
-    tm = _TIME_UNIT_RE.search(text)
-    cm = _COMPARTMENTS_RE.search(text)
-    states = (
-        [s.strip() for s in cm.group(1).split(",") if s.strip()] if cm else []
-    )
+    origin = declared.get("origin")
     return SimModel(
-        origin=om.group(1) if om else None,
-        time_unit=(tm.group(1) if tm else "days"),
-        states=states,
+        origin=origin if isinstance(origin, str) else None,
+        time_unit=str(declared.get("time_unit") or "days"),
+        states=[str(c["name"]) for c in declared.get("compartments") or [] if isinstance(c, dict) and c.get("name")],
     )
 
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from camdl_scope import sims
-from tests.storekit import StoreKit
+from tests.storekit import StoreKit, declared_model
 
 # Two compartments (S, E) over two village strata (va, vb); state-major columns.
 # camdl's stored-cell header: the instant ``time``, then the period ``t_start``,
@@ -34,7 +34,8 @@ def _sim(root: Path, *, status: str = "ended") -> int:
     return kit.sim([
         {"params": {"beta": 0.1, "gamma": 0.2}, "traj": _traj(_ROWS_A)},
         {"params": {"beta": 0.3, "gamma": 0.2}, "traj": _traj(_ROWS_B)},
-    ], model="toy", source=_SOURCE, status=status)
+    ], model="toy", source=_SOURCE, status=status,
+        declared=declared_model(compartments=["S", "E"], origin="2026-01-05"))
 
 
 def test_discover_sims(tmp_path: Path):
@@ -57,7 +58,7 @@ def test_running_sim_lists_the_cells_that_name_it(tmp_path: Path):
     assert {m.label for m in s.members} == {"beta=0.1", "beta=0.3"}
 
 
-def test_model_facts_come_from_the_compiled_models_source(tmp_path: Path):
+def test_model_facts_come_from_the_models_declaration(tmp_path: Path):
     _sim(tmp_path)
     model = sims.read_sim_model(sims.discover_sims(tmp_path)[0])
     assert model.origin == "2026-01-05"

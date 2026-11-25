@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 from pathlib import Path
 
 import pytest
@@ -67,7 +66,7 @@ def test_write_compare_toml_uses_stable_names_and_quotes_paths():
 
 
 @pytest.mark.skipif(
-    shutil.which("camdl") is None, reason="camdl binary not on PATH"
+    not compare.camdl_available(), reason="camdl binary not found"
 )
 def test_run_compare_shells_out_and_parses(tmp_path):
     a = tmp_path / "a" / "prequential.json"
@@ -121,7 +120,7 @@ def test_standalone_pfilter_runs_are_compare_candidates(tmp_path, monkeypatch):
     got = c.get("/api/compare/candidates").json()
     assert {x["run_id"] for x in got["candidates"]} == {*scoring, mh_id}
     assert got["n_without_prequential"] == 1
-    if shutil.which(compare.CAMDL_BIN) is None:
+    if not compare.camdl_available():
         pytest.skip("camdl not on PATH")
     r = c.get("/api/compare", params=[("runs", rid) for rid in scoring])
     assert r.status_code == 200, r.text

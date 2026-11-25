@@ -40,10 +40,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-#: The store and record format this reader knows. camdl refuses a record of
-#: another version by name, and so does this reader.
+#: The formats this reader knows. camdl refuses a record of another version by
+#: name, and so does this reader. A result's records (``identity.json``,
+#: ``run.json``) and the progress files are at ``RECORD_FORMAT``; an invocation
+#: record (``.invocations/<seq>.json``) has its own version.
 STORE_FORMAT = 1
 RECORD_FORMAT = 1
+INVOCATION_FORMAT = 2
 TOP_LEVEL = "by_build"
 
 STORE_FILE = "store.json"
@@ -138,19 +141,20 @@ def walk(base: Path, depth: int) -> Iterator[Path]:
 # ----------------------------------------------------------------------------
 
 
-def _read_record(path: Path) -> dict | None:
+def _read_record(path: Path, fmt: int = RECORD_FORMAT) -> dict | None:
     """A record as a dict, or ``None`` when absent or torn (a reader can catch
-    one mid-replace). A record of another format is refused by name."""
+    one mid-replace). A record of a format other than ``fmt`` is refused by
+    name."""
     try:
         rec = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(rec, dict):
         return None
-    if rec.get("format") != RECORD_FORMAT:
+    if rec.get("format") != fmt:
         raise UnsupportedRecord(
             f"{path} is record format {rec.get('format')!r}; "
-            f"camdl-scope reads format {RECORD_FORMAT}"
+            f"camdl-scope reads format {fmt}"
         )
     return rec
 
@@ -371,21 +375,28 @@ def read_progress(path: Path) -> Progress | None:
 
 @dataclass(frozen=True)
 class InvocationResult:
+    """One entry of an invocation record's ``results``. ``attributes`` are the
+    display names camdl gave the result (a problem's ``model``, a fit run's
+    ``method`` and ``seed``); camdl keeps them only here. ``source`` is set on a
+    compiled model's entry alone: the run id of the ``model_source`` that
+    invocation compiled it from."""
+
     kind: str
     run_id: str
-    labels: dict
+    attributes: dict
     outcome: Outcome
+    source: str | None = None
 
 
 @dataclass(frozen=True)
 class Invocation:
     """One command run, from ``.invocations/<seq>.json``.
 
-    camdl writes it twice: when the command first calls the store (status
-    ``running``, with only the results planned by then) and when it ends
-    (``ended``, every result with its outcome). A batch's results are listed
-    only in the second version; while it runs, its count is in
-    ``<seq>.progress.json``."""
+    camdl writes it when the command first calls the store (status
+    ``running``), again once a batch is declared (every member ``planned``),
+    and when it ends (``ended``, every result with its outcome). ``camdl
+    clean`` marks a command that died ``interrupted``. A running batch's count
+    is in ``<seq>.progress.json``."""
 
     seq: int
     status: InvocationStatus
@@ -412,15 +423,16 @@ class Invocation:
 def _parse_invocation(path: Path, _mtime_ns: int, _size: int) -> Invocation | None:
     """One invocation record, cached on its path, mtime and size: a finished
     record never changes, and a store holds thousands of them."""
-    rec = _read_record(path)
+    rec = _read_record(path, INVOCATION_FORMAT)
     if rec is None or rec.get("record") != "invocation":
         return None
     results = [
         InvocationResult(
             kind=str(r.get("kind") or ""),
             run_id=str(r.get("run_id") or ""),
-            labels=r.get("labels") if isinstance(r.get("labels"), dict) else {},
+            attributes=r.get("attributes") if isinstance(r.get("attributes"), dict) else {},
             outcome=r.get("outcome"),
+            source=_source_ref(r.get("source")),
         )
         for r in rec.get("results") or []
         if isinstance(r, dict)
@@ -437,6 +449,13 @@ def _parse_invocation(path: Path, _mtime_ns: int, _size: int) -> Invocation | No
         started=rec.get("started"),
         ended=rec.get("ended"),
     )
+
+
+def _source_ref(ref: object) -> str | None:
+    """The run id a compiled model's ``source`` names, or ``None``."""
+    if isinstance(ref, dict) and ref.get("kind") == "model_source" and ref.get("run_id"):
+        return str(ref["run_id"])
+    return None
 
 
 def read_invocations(root: Path) -> list[Invocation]:
@@ -458,20 +477,39 @@ def read_invocations(root: Path) -> list[Invocation]:
     return sorted(out, key=lambda i: i.seq)
 
 
+def invocations_stamp(root: Path) -> tuple[int, int]:
+    """How many invocation records there are and the newest one's mtime: it
+    changes whenever camdl adds or rewrites a record, which is when an answer
+    read from them can change."""
+    n, newest = 0, 0
+    try:
+        with os.scandir(root / INVOCATIONS_DIR) as it:
+            for e in it:
+                if e.name.endswith(".json") and e.name[:-5].isdigit():
+                    n += 1
+                    try:
+                        newest = max(newest, e.stat().st_mtime_ns)
+                    except OSError:
+                        continue
+    except OSError:
+        pass
+    return n, newest
+
+
 def invocation_progress(root: Path, seq: int) -> Progress | None:
     """A running batch's progress (``.invocations/<seq>.progress.json``)."""
     return read_progress(root / INVOCATIONS_DIR / f"{seq}.progress.json")
 
 
-def result_labels(invocations: list[Invocation]) -> dict[str, dict]:
-    """Each run id's labels, as the latest invocation that listed it gave them
-    (a problem's ``model``, a fit run's ``method`` and ``seed``). camdl keeps a
-    result's display names only here: folder names are not read."""
+def result_attributes(invocations: list[Invocation]) -> dict[str, dict]:
+    """Each run id's attributes, as the latest invocation that listed it gave
+    them (a problem's ``model``, a fit run's ``method`` and ``seed``). camdl
+    keeps a result's display names only here: folder names are not read."""
     out: dict[str, dict] = {}
     for inv in invocations:
         for r in inv.results:
-            if r.labels:
-                out[r.run_id] = r.labels
+            if r.attributes:
+                out[r.run_id] = r.attributes
     return out
 
 

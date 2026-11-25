@@ -336,6 +336,9 @@ class RunMeta:
     owner_alive: bool | None = None
     #: The problem's compiled model (``model.ir.json``), when found.
     model_ir: Path | None = None
+    #: The run store the run is in: what camdl is asked about the run's model
+    #: source (:mod:`camdl_scope.model_source`). ``None`` for a hand-built meta.
+    store_root: Path | None = None
 
     @property
     def hash(self) -> str:

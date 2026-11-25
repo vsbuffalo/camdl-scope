@@ -40,14 +40,13 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
 
-from . import store
+from . import camdl_cli, store
 
 EVENTS_SCHEMA = "camdl.events/v1"
 #: Summary schema versions this reader accepts. 5 is the current grammar; 4 is
@@ -384,11 +383,11 @@ def _summary_text(leaf: str, stamp: float, camdl: str) -> str:
 def summary_for_leaf(leaf: Path) -> LeafEntry | None:
     """camdl's own summary of a leaf, for a leaf with no ``events.jsonl``.
 
-    ``None`` when camdl is not on PATH. Results are cached on the leaf's
+    ``None`` when the camdl binary cannot be found. Results are cached on the leaf's
     ``run.json`` mtime, so a poll does not re-run camdl for an unchanged leaf.
     Raises on a camdl failure or an unknown schema; the caller turns that into a
     visible ``unreadable`` verdict."""
-    camdl = shutil.which("camdl")
+    camdl = camdl_cli.resolved()
     if camdl is None:
         return None
     try:

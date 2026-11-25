@@ -39,6 +39,7 @@ exclude = ["web/node_modules", "web/dist", "web/dist-demo"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["real_camdl: reads model sources through the camdl binary, not the kit's fake"]
 
 [dependency-groups]
 dev = [

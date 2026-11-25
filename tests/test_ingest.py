@@ -15,7 +15,7 @@ import pytest
 from camdl_scope import diagnostics as diag_mod
 from camdl_scope import ingest
 from camdl_scope.state import ChainBuffer, PriorFamily, Severity
-from tests.storekit import StoreKit
+from tests.storekit import StoreKit, declared_model, declared_param
 
 
 @pytest.fixture
@@ -50,6 +50,14 @@ parameters {
   k_raw[patch] : real in [-5.0, 5.0] ~ normal(mu = 0.0, sigma = 1.0)
 }
 """
+# The same declarations as camdl's declared.json writes them.
+_PGAS_DECLARED = declared_model(parameters=[
+    declared_param("D50", bounds=(200.0, 20000.0), prior="log_normal", mu=1.0, sigma=1.0),
+    declared_param("rho", bounds=(0.0, 1.0)),
+    declared_param("mu_k", bounds=(-5.0, 5.0), prior="normal", mu=1.8, sigma=0.7),
+    declared_param("tau_k", bounds=(0.0, 5.0), prior="half_normal", sigma=0.5),
+    declared_param("k_raw", dims=["patch"], bounds=(-5.0, 5.0), prior="normal", mu=0.0, sigma=1.0),
+])
 _PGAS_FIT_TOML = """\
 [estimate]
 D50 = { bounds = [200.0, 20000.0], prior = { log_normal = { mu = 7.6, sigma = 0.6 } } }
@@ -61,7 +69,7 @@ _PGAS_HEADER = "sweep\tlog_likelihood\tlog_posterior\ttrajectory_renewal\t" + "\
 
 def _pgas_run(kit: StoreKit):
     """A completed PGAS run with two chains of 30 sweeps; its entry."""
-    problem = kit.problem("natbc_dens_hierk", source=_PGAS_MODEL)
+    problem = kit.problem("natbc_dens_hierk", source=_PGAS_MODEL, declared=_PGAS_DECLARED)
     leaf = kit.fit_run(
         problem, algorithm="pgas", config="configs/natbc_dens_hierk_nc_pgas_long.toml",
         method={"backend": "chain_binomial", "chains": 2, "sweeps": 40000, "burn_in": 2000},
@@ -188,7 +196,7 @@ def test_extract_priors_pgas(kit):
     assert priors["D50"].args["sigma"] == pytest.approx(0.6)
     assert priors["rho"].family is PriorFamily.BETA
     assert priors["rho"].args["alpha"] == pytest.approx(4.0)
-    # model_ir-sourced (parsed from the problem's model.camdl)
+    # model_ir-sourced (the model's declared.json)
     assert priors["mu_k"].source == "model_ir"
     assert priors["mu_k"].family is PriorFamily.NORMAL
     assert priors["mu_k"].args["mu"] == pytest.approx(1.8)
@@ -202,31 +210,13 @@ def test_extract_priors_pgas(kit):
     assert priors["k_raw_Bo"].bounds == (-5.0, 5.0)
 
 
-def test_parse_ir_params_survives_brace_in_comment(tmp_path: Path):
-    # A `}` inside a doc comment must NOT truncate the parameters{} block — every
-    # param after it (mu, here) was silently dropped, so its prior fell to Flat.
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  abar[v] : count in [0.05, 500.0] ~ log_normal(mu = 2.3, sigma = 1.5)\n"
-        "  #' Daily mortality (survival p = e^{-mu} per day) — note the brace.\n"
-        "  mu[v]   : rate  in [0.02, 2.0]   ~ log_normal(mu = -1.6, sigma = 0.3)\n"
-        "}\n"
-    )
-    ir = ingest._parse_ir_params(model)
-    assert set(ir) == {"abar", "mu"}  # not just {"abar"}
-    assert ir["mu"][0] is PriorFamily.LOGNORMAL
-    assert ir["mu"][1]["mu"] == pytest.approx(-1.6)
-
-
-def test_extract_priors_reads_the_problems_model(kit):
-    # The recorded model_path is *relative* (unresolvable from any other CWD), so
-    # a model-declared prior would fall to Flat unless it is read from the
-    # model.camdl camdl keeps in the problem folder.
-    problem = kit.problem("m", source=(
-        "parameters {\n  abar[v] : count in [0.05, 500.0]"
-        " ~ log_normal(mu = 2.3, sigma = 1.5)\n}\n"
-    ))
+def test_extract_priors_reads_the_models_declared_parameters(kit):
+    # A model-declared prior comes from the declared.json of the run's model
+    # source, wherever the model file the fit named now is: the recorded
+    # model_path here resolves nowhere.
+    problem = kit.problem("m", declared=declared_model(parameters=[
+        declared_param("abar", dims=["v"], bounds=(0.05, 500.0), prior="log_normal", mu=2.3, sigma=1.5),
+    ]))
     leaf = kit.fit_run(
         problem, algorithm="mh", estimated=["abar_v1"],
         fit_toml="[estimate]\nabar_v1 = { start = 10.0 }\n",
@@ -239,6 +229,21 @@ def test_extract_priors_reads_the_problems_model(kit):
     assert spec.family is PriorFamily.LOGNORMAL  # not Flat
     assert spec.args == {"mu": pytest.approx(2.3), "sigma": pytest.approx(1.5)}
     assert spec.source == "model_ir" and spec.bounds == (0.05, 500.0)
+
+
+def test_a_declared_prior_the_scope_cannot_evaluate_is_named_not_guessed():
+    # An argument that reads another quantity is camdl's to evaluate; the box
+    # is kept and the loss is named.
+    param = declared_param("k", bounds=(0.0, 1.0), prior="normal", mu=0.0, sigma=1.0)
+    param["prior"]["args"][0]["value"] = {"ref": {"name": "mu_k"}}
+    parsed = ingest._declared_prior(param)
+    assert parsed.family is PriorFamily.FLAT and parsed.bounds == (0.0, 1.0)
+    assert parsed.unsupported == "normal with an expression argument"
+    pooled = declared_param("k", bounds=(0.0, 1.0), prior="normal", mu=0.0, sigma=1.0)
+    pooled["prior"]["pool_over"] = "patch"
+    assert ingest._declared_prior(pooled).unsupported == "normal pooled over patch"
+    neg = declared_param("m", bounds=(-2.0, 2.0), prior="normal", mu=-1.5, sigma=0.5)
+    assert ingest._declared_prior(neg).args == {"mu": -1.5, "sigma": 0.5}
 
 
 def test_derived_label_is_readable(kit):
@@ -438,20 +443,13 @@ def test_sample_prior_respects_bounds():
     assert xf.min() >= -5.0 and xf.max() <= 5.0
 
 
-def test_log_uniform_prior_resolves_and_samples(tmp_path: Path):
+def test_log_uniform_prior_resolves_and_samples():
     # `~ log_uniform(lower=, upper=)` is camdl's spelling for a scale
     # parameter's prior (kappa in every province model). Unknown to the family
     # table it fell to Flat on the bounds, whose *linear*-uniform draws are
     # invisible binned on a log axis — read as "no prior" in the pair plot.
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  kappa : positive in [1e-9, 1e-2]"
-        " ~ log_uniform(lower = 1e-9, upper = 1e-2)\n"
-        "}\n"
-    )
-    ir = ingest._parse_ir_params(model)
-    parsed = ir["kappa"]
+    parsed = ingest._declared_prior(
+        declared_param("kappa", bounds=(1e-9, 1e-2), prior="log_uniform", lower=1e-9, upper=1e-2))
     assert parsed.family is PriorFamily.LOGUNIFORM
     assert parsed.args["lo"] == pytest.approx(1e-9)
     assert parsed.args["hi"] == pytest.approx(1e-2)
@@ -471,33 +469,23 @@ def test_log_uniform_prior_resolves_and_samples(tmp_path: Path):
     assert lp[1] == -np.inf
 
 
-def test_uniform_prior_accepts_lower_upper_spelling(tmp_path: Path):
+def test_uniform_prior_accepts_lower_upper_spelling():
     # camdl's canonical uniform args are `lower`/`upper`; the table only knew
     # lo/hi aliases, so the args silently dropped and the prior fell to (0, 1).
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  w : rate in [2.0, 9.0] ~ uniform(lower = 2.0, upper = 9.0)\n"
-        "}\n"
-    )
-    parsed = ingest._parse_ir_params(model)["w"]
+    parsed = ingest._declared_prior(
+        declared_param("w", bounds=(2.0, 9.0), prior="uniform", lower=2.0, upper=9.0))
     assert parsed.family is PriorFamily.UNIFORM
     assert parsed.args == {"lo": pytest.approx(2.0), "hi": pytest.approx(9.0)}
 
 
-def test_exponential_prior_reads_rate_not_scale(tmp_path: Path):
+def test_exponential_prior_reads_rate_not_scale():
     # `~ exponential(rate = R)` is camdl's process-noise prior (sigma_se in the
     # pcnoise models). Missing from the family table it fell to Flat on its box,
     # replacing a prior with mean 1/R by a uniform with mean (lo+hi)/2 — for
     # rate 5.99 on [0, 2], 0.167 became 1.0, and every contraction measured
     # against it overstated what the data had done.
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  sigma_se : positive in [0.0, 2.0] ~ exponential(rate = 5.99)\n"
-        "}\n"
-    )
-    parsed = ingest._parse_ir_params(model)["sigma_se"]
+    parsed = ingest._declared_prior(
+        declared_param("sigma_se", bounds=(0.0, 2.0), prior="exponential", rate=5.99))
     assert parsed.family is PriorFamily.EXPONENTIAL
     assert parsed.args == {"rate": pytest.approx(5.99)}
     assert parsed.unsupported is None
@@ -518,17 +506,12 @@ def test_exponential_prior_reads_rate_not_scale(tmp_path: Path):
     assert lp[1] == -np.inf  # outside the declared box
 
 
-def test_truncated_normal_normalises_over_the_declared_box(tmp_path: Path):
+def test_truncated_normal_normalises_over_the_declared_box():
     # A .camdl writes `truncated_normal(mean =, sd =)` and takes the interval
     # from `in [lo, hi]`, so the density has to normalise over the box rather
     # than over the line.
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  take : probability in [0.3, 1.0] ~ truncated_normal(mean = 0.7, sd = 0.2)\n"
-        "}\n"
-    )
-    parsed = ingest._parse_ir_params(model)["take"]
+    parsed = ingest._declared_prior(
+        declared_param("take", bounds=(0.3, 1.0), prior="truncated_normal", mean=0.7, sd=0.2))
     assert parsed.family is PriorFamily.TRUNCNORMAL
     assert parsed.args == {"mu": pytest.approx(0.7), "sigma": pytest.approx(0.2)}
 
@@ -544,26 +527,20 @@ def test_truncated_normal_normalises_over_the_declared_box(tmp_path: Path):
     assert np.trapezoid(dens, grid) == pytest.approx(1.0, abs=1e-3)
 
 
-def test_unknown_prior_family_is_recorded_not_silently_flattened(tmp_path: Path):
+def test_unknown_prior_family_is_recorded_not_silently_flattened():
     # The failure this whole family table has: a distribution camdl grows and
     # this reader lacks still parses, as Flat on the declared box. That is the
     # right thing to draw and the wrong thing to draw *silently* — the bounds
     # survive, the density does not, and nothing downstream could tell the
     # substitution from a prior the modeller wrote as flat.
-    model = tmp_path / "m.camdl"
-    model.write_text(
-        "parameters {\n"
-        "  q : real in [-1.0, 1.0] ~ von_mises(mu = 0.0, kappa = 2.0)\n"
-        "}\n"
-    )
-    parsed = ingest._parse_ir_params(model)["q"]
+    parsed = ingest._declared_prior(
+        declared_param("q", bounds=(-1.0, 1.0), prior="von_mises", mu=0.0, kappa=2.0))
     assert parsed.family is PriorFamily.FLAT
     assert parsed.bounds == (-1.0, 1.0)
     assert parsed.unsupported == "von_mises"
 
     # A box with no `~` at all is a flat prior the model declared, not a gap.
-    model.write_text("parameters {\n  q : real in [-1.0, 1.0]\n}\n")
-    assert ingest._parse_ir_params(model)["q"].unsupported is None
+    assert ingest._declared_prior(declared_param("q", bounds=(-1.0, 1.0))).unsupported is None
 
 
 def test_unknown_toml_prior_family_is_recorded(tmp_path: Path):

@@ -1,9 +1,8 @@
-"""Reader + contract tests for the flow-graph artifact (``model.graph.json``).
-
-The synthetic cases exercise the reader's absent/malformed handling; the sample
-cases validate the real emitter output in ``model-graph-samples/`` against the
-:class:`ModelGraph` wire contract (in particular the ``from``/``to`` aliasing).
-"""
+"""The wire contract for a model's flow graph (``model.graph.json``, a
+model-source file): :class:`ModelGraph` validates camdlc's output, the committed
+emitter samples in ``model-graph-samples/`` included (in particular the
+``from``/``to`` aliasing). Where the file is found is camdl's answer
+(:mod:`camdl_scope.model_source`)."""
 
 from __future__ import annotations
 
@@ -12,43 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from camdl_scope import model_graph
 from camdl_scope.api.models import ModelGraph
 
 _SAMPLES_DIR = Path(__file__).resolve().parents[1] / "model-graph-samples"
 _SAMPLES = sorted(_SAMPLES_DIR.glob("*.graph.json"))
 
-_MINIMAL = {
-    "model": "sir_basic",
-    "nodes": [{"id": "S", "label": "S"}, {"id": "I", "label": "I"}],
-    "plates": [],
-    "edges": [
-        {"id": "infection", "from": "S", "to": "I",
-         "rate": "\\frac{β\\,S\\,I}{N}", "advances": None, "reads_pool": False}
-    ],
-    "couplings": [],
-}
-
-
-def test_has_model_graph(tmp_path: Path):
-    assert model_graph.has_model_graph(tmp_path) is False
-    (tmp_path / "model.graph.json").write_text(json.dumps(_MINIMAL))
-    assert model_graph.has_model_graph(tmp_path) is True
-
-
-def test_read_absent_is_none(tmp_path: Path):
-    assert model_graph.read_model_graph(tmp_path) is None
-
-
-def test_read_malformed_is_none(tmp_path: Path):
-    (tmp_path / "model.graph.json").write_text("not json{")
-    assert model_graph.read_model_graph(tmp_path) is None
-    # A JSON array (not an object) is rejected — the contract is a map.
-    (tmp_path / "model.graph.json").write_text("[1, 2, 3]")
-    assert model_graph.read_model_graph(tmp_path) is None
-
-
-def test_edge_from_to_alias_and_exogenous(tmp_path: Path):
+def test_edge_from_to_alias_and_exogenous():
     """``from``/``to`` map onto ``source``/``target``; ``None`` marks an
     exogenous flow (birth has no source, death no target)."""
     graph = {

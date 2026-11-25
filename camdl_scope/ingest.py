@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import math
 import re
 import time
@@ -45,7 +46,7 @@ import numpy as np
 import polars as pl
 
 from . import mle as mle_mod
-from . import store
+from . import model_source, store
 from .docs import ModelDocs
 from .schema import ObsSchema
 from .verdict import UnsupportedSchema, parse_number, read_events
@@ -62,6 +63,10 @@ from .state import (
     RunProgress,
     Severity,
 )
+
+_log = logging.getLogger(__name__)
+#: (run folder, reason) pairs already logged, so a poll does not repeat them.
+_warned_docs: set[tuple[Path, str]] = set()
 
 #: A heartbeat (``progress.json``) is rewritten every 5–10 s; allow a few missed
 #: beats before a ``running`` one is treated as stale. Used only for an owner on
@@ -407,21 +412,23 @@ class _StoreView:
     """What every fit entry reads from the store as a whole, read once per
     discovery: owner liveness, labels, display names, compiled models."""
 
+    root: Path
     liveness: store.Liveness
     #: run id -> its current ``--label``.
     labels: dict[str, str]
-    #: run id -> the labels camdl named it with (a problem's ``model``).
+    #: run id -> the attributes camdl named it with (a problem's ``model``).
     names: dict[str, dict]
-    #: compiled model run id -> its folder (``model.ir.json``, ``docs.json``).
+    #: compiled model run id -> its folder (``model.ir.json``).
     models: dict[str, Path]
 
     @classmethod
     def read(cls, root: Path) -> "_StoreView":
         invocations = store.read_invocations(root)
         return cls(
+            root=root,
             liveness=store.Liveness.read(root),
             labels=store.current_labels(invocations),
-            names=store.result_labels(invocations),
+            names=store.result_attributes(invocations),
             models=store.folders_by_id(root, COMPILED_MODEL_KIND, 1),
         )
 
@@ -563,13 +570,28 @@ def _run_meta(
         folder_default=folder_default,
         method_default=method_default,
         fit_kind="mle" if run.point_estimate else "posterior",
-        docs=ModelDocs.from_meta({"docs": _read_json(model_dir / "docs.json")}) if model_dir else ModelDocs(),
+        docs=_model_docs(view.root, leaf),
         schema=ObsSchema.from_meta(meta),
         algorithm_config=_read_algorithm_config(leaf),
         record_status=run.record.status,
         owner_alive=run.owner_alive,
         model_ir=model_dir / "model.ir.json" if model_dir else None,
+        store_root=view.root,
     )
+
+
+def _model_docs(root: Path, leaf: Path) -> ModelDocs:
+    """The model's ``#'`` documentation, from the ``docs.json`` of the model
+    source camdl names for the run. A run whose source camdl cannot name shows
+    no documentation, and the reason is logged: the run list does not fail on
+    it."""
+    found = model_source.locate(root, leaf, "docs")
+    if not isinstance(found, model_source.Found):
+        if (leaf, found.reason) not in _warned_docs:
+            _warned_docs.add((leaf, found.reason))
+            _log.warning("no model documentation for %s: %s", leaf, found.reason)
+        return ModelDocs()
+    return ModelDocs.from_meta({"docs": _read_json(found.path)})
 
 
 def _problem_entries(problem_dir: Path, view: _StoreView, *, include_warming: bool) -> list[RunMeta]:
@@ -883,75 +905,81 @@ def _prior_from_toml_entry(entry: dict) -> _ParsedPrior:
     return _ParsedPrior(PriorFamily.FLAT, {}, bounds, declared)
 
 
-# Model-IR (.camdl) parameter block:
-#   name : type in [lo, hi] ~ dist(arg = val, ...)   # comment
-#   k_raw[patch] : real in [-5.0, 5.0] ~ normal(mu = 0.0, sigma = 1.0)
-_IR_PARAM_RE = re.compile(
-    r"""^\s*
-        (?P<name>[A-Za-z_]\w*)
-        (?:\[(?P<dim>[^\]]*)\])?          # optional [patch] indexing
-        \s*:\s*[^~\[]*?                    # type spec (positive/real/...)
-        (?:in\s*\[\s*(?P<lo>[-+0-9.eE]+)\s*,\s*(?P<hi>[-+0-9.eE]+)\s*\])?
-        \s*
-        (?:~\s*(?P<dist>[A-Za-z_]\w*)\s*\((?P<args>[^)]*)\))?
-        \s*(?:\#.*)?$
-    """,
-    re.VERBOSE,
-)
+class _NotAConstant(ValueError):
+    """An expression in ``declared.json`` that is not a number written out."""
 
 
-def _parse_ir_params(model_path: Path) -> dict[str, _ParsedPrior]:
-    """Parse the ``parameters { ... }`` block of a .camdl model file.
+def _constant(tree: object) -> float:
+    """The number a ``declared.json`` expression tree writes: a constant, or
+    ``neg`` of one (``-1.0`` is ``{"un_op": {"op": "neg", "arg": {"const":
+    {"value": 1.0}}}}``). Any other expression (one that reads another
+    quantity, or does arithmetic) raises :class:`_NotAConstant`: its value is
+    camdl's to compute, not the scope's."""
+    if isinstance(tree, dict):
+        if isinstance(tree.get("const"), dict) and isinstance(tree["const"].get("value"), (int, float)):
+            return float(tree["const"]["value"])
+        op = tree.get("un_op")
+        if isinstance(op, dict) and op.get("op") == "neg":
+            return -_constant(op.get("arg"))
+    raise _NotAConstant(json.dumps(tree)[:80])
 
-    Returns ``{base_name: _ParsedPrior}``. Indexed params (``k_raw``) are keyed
-    by their base name; per-patch coordinates (``k_raw_Bo``) inherit that prior
-    via :func:`_resolve_ir_for_param`.
-    """
-    out: dict[str, _ParsedPrior] = {}
-    # is_file (not exists): an empty/blank model_path resolves to Path('.'),
-    # which *exists* (it's the cwd) — read_text on a directory would crash.
-    if not model_path.is_file():
-        return out
-    text = model_path.read_text()
-    # Strip comments before the block match: a `}` inside a doc comment (e.g. the
-    # `e^{−μ}` in a mortality param's `#'` line) would otherwise truncate the
-    # non-greedy `parameters{...}` capture, dropping every param after it.
-    text = re.sub(r"#.*", "", text)
-    m = re.search(r"parameters\s*\{(.*?)\}", text, re.DOTALL)
-    block = m.group(1) if m else text
-    for line in block.splitlines():
-        mm = _IR_PARAM_RE.match(line)
-        if not mm or not mm.group("name"):
+
+def _declared_prior(param: dict) -> _ParsedPrior:
+    """One ``declared.json`` parameter's box and prior. A declaration the
+    scope cannot draw (a family outside :data:`_IR_FAMILY`, a prior pooled over
+    a dimension, an argument or bound that is an expression) keeps what it can
+    and names what it lost in ``unsupported``."""
+    bounds = None
+    b = param.get("bounds")
+    try:
+        if isinstance(b, dict):
+            bounds = (_constant((b.get("lo") or {}).get("tree")), _constant((b.get("hi") or {}).get("tree")))
+    except _NotAConstant:
+        return _ParsedPrior(PriorFamily.FLAT, {}, None, "bounds given as an expression")
+    prior = param.get("prior")
+    if not isinstance(prior, dict):
+        # No `~`: the parameter declares a box and nothing more, which is a
+        # flat prior on that box and not a gap.
+        return _ParsedPrior(PriorFamily.FLAT, {}, bounds)
+    family_name = str(prior.get("family") or "")
+    if prior.get("pool_over"):
+        return _ParsedPrior(PriorFamily.FLAT, {}, bounds, f"{family_name} pooled over {prior['pool_over']}")
+    fam_entry = _IR_FAMILY.get(family_name)
+    if fam_entry is None:
+        return _ParsedPrior(PriorFamily.FLAT, {}, bounds, family_name)
+    family, rename = fam_entry
+    args: dict[str, float] = {}
+    for a in prior.get("args") or []:
+        if not isinstance(a, dict) or a.get("name") not in rename:
             continue
-        name = mm.group("name")
-        bounds = None
-        if mm.group("lo") and mm.group("hi"):
-            bounds = (float(mm.group("lo")), float(mm.group("hi")))
-        dist = mm.group("dist")
-        if dist is None:
-            # No `~` at all: the parameter declares a box and nothing more,
-            # which is a flat prior on that box and not a gap in this table.
-            out[name] = _ParsedPrior(PriorFamily.FLAT, {}, bounds)
-            continue
-        fam_entry = _IR_FAMILY.get(dist.lower())
-        if fam_entry is None:
-            out[name] = _ParsedPrior(PriorFamily.FLAT, {}, bounds, dist.lower())
-            continue
-        family, rename = fam_entry
-        args: dict[str, float] = {}
-        for kv in mm.group("args").split(","):
-            if "=" not in kv:
-                continue
-            k, v = kv.split("=", 1)
-            k = k.strip()
-            try:
-                fv = float(v.strip())
-            except ValueError:
-                continue
-            if k in rename:
-                args[rename[k]] = fv
-        out[name] = _ParsedPrior(family, args, bounds)
-    return out
+        try:
+            args[rename[a["name"]]] = _constant(a.get("value"))
+        except _NotAConstant:
+            return _ParsedPrior(PriorFamily.FLAT, {}, bounds, f"{family_name} with an expression argument")
+    return _ParsedPrior(family, args, bounds)
+
+
+def _declared_priors(meta: RunMeta) -> dict[str, _ParsedPrior]:
+    """Every parameter the model declares, by base name (``k_raw`` for
+    ``k_raw[patch]``), from the ``declared.json`` of the model source camdl
+    names for the run. Empty, with the reason logged, when camdl cannot name
+    it."""
+    if meta.store_root is None:
+        return {}
+    found = model_source.locate(meta.store_root, meta.leaf_dir, "declared")
+    if not isinstance(found, model_source.Found):
+        _log.warning("no declared model for %s: %s", meta.leaf_dir, found.reason)
+        return {}
+    try:
+        declared = model_source.read_object(found.path)
+    except ValueError as e:
+        _log.warning("%s", e)
+        return {}
+    return {
+        str(p["name"]): _declared_prior(p)
+        for p in declared.get("parameters") or []
+        if isinstance(p, dict) and p.get("name")
+    }
 
 
 def _resolve_ir_for_param(
@@ -979,8 +1007,8 @@ def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
          (``fit_toml`` | ``model_ir``).
       2. For ``fit_toml`` params, parse the ``[estimate]`` block of the run's
          ``fit.toml``.
-      3. For ``model_ir`` params, parse the ``parameters {}`` block of the
-         problem's ``model.camdl`` (expanding indexed params).
+      3. For ``model_ir`` params, the model's ``declared.json`` (expanding
+         indexed params).
       4. Fall back to a FLAT prior on the declared bounds, else Normal(0,1).
     """
     toml = _read_toml(meta.leaf_dir / "fit.toml")
@@ -993,7 +1021,7 @@ def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
         if isinstance(d, dict) and "param" in d
     }
 
-    ir = _parse_ir_params(meta.problem_dir / "model.camdl")
+    ir = _declared_priors(meta)
 
     out: dict[str, PriorSpec] = {}
     for param in meta.estimated:

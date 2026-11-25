@@ -65,6 +65,65 @@ def _dead_pid() -> int:
 
 
 
+#: result folder -> the model source folder a kit wrote for it. camdl answers
+#: this from its invocation records (``camdl path``); a kit's store is not one
+#: camdl reads (its run ids are counters and its run.json lists no file
+#: digests), so tests answer it from what the kit wrote: :func:`fake_locate`.
+_SOURCE_OF: dict[Path, Path] = {}
+
+#: ``camdl path``'s logical names in a model source, and the files they name.
+_SOURCE_FILES = {"docs": "docs.json", "declared": "declared.json", "source": "source.camdl",
+                 "render": "model.render.json", "graph": "model.graph.json"}
+
+
+def fake_locate(root: Path, result: Path, name: str):
+    """:func:`camdl_scope.model_source.locate` over a kit's store."""
+    from camdl_scope import model_source
+
+    src = _SOURCE_OF.get(result.resolve())
+    if src is None:
+        return model_source.LookupFailed(f"no run matches {result}")
+    path = src / _SOURCE_FILES[name]
+    if not path.is_file():
+        return model_source.Absent(f"the model_source has no `model_source:{name}`")
+    return model_source.Found(path)
+
+
+def _expr(value: float) -> dict:
+    """A number as camdl's ``declared.json`` writes an expression: a constant,
+    with a negative one as ``neg`` of its magnitude."""
+    const = {"const": {"value": abs(float(value))}}
+    return {"un_op": {"op": "neg", "arg": const}} if value < 0 else const
+
+
+def declared_param(
+    name: str, *, dims: list[str] | None = None, bounds: tuple[float, float] | None = None,
+    prior: str | None = None, **args: float,
+) -> dict:
+    """One ``declared.json`` parameter in camdl's shape: ``bounds`` as
+    expression trees, ``prior`` as a family with named expression arguments."""
+    return {
+        "name": name, "dims": dims or [], "kind": "real", "dim": None,
+        "bounds": None if bounds is None else {
+            "lo": {"tree": _expr(bounds[0])}, "hi": {"tree": _expr(bounds[1])}},
+        "prior": None if prior is None else {
+            "family": prior, "args": [{"name": k, "value": _expr(v)} for k, v in args.items()],
+            "pool_over": None},
+    }
+
+
+def declared_model(
+    *, parameters: list[dict] | None = None, compartments: list[str] | None = None,
+    time_unit: str = "days", origin: str | None = None,
+) -> dict:
+    """A ``declared.json`` holding the fields the scope reads."""
+    return {
+        "schema_version": 1, "time_unit": time_unit, "origin": origin, "description": None,
+        "compartments": [{"name": c, "dims": [], "expands_to": [c]} for c in compartments or []],
+        "parameters": parameters or [],
+    }
+
+
 def _method_variant(algorithm: str) -> str:
     """camdl's ``MethodIdentity`` variant for an algorithm: ``nl-sbplx`` is
     ``NlSbplx``, ``pmmh`` is ``Pmmh``. ``identity.json`` holds it in this form."""
@@ -78,6 +137,10 @@ class StoreKit:
     _hex: int = 0
     _seq: int = 0
     _owners: dict[bool, dict] = field(default_factory=dict)
+    #: compiled model run id -> the listing entries a command that compiled it
+    #: writes: its ``model_source`` and the ``compiled_model`` naming it.
+    _model_entries: dict[str, list[dict]] = field(default_factory=dict)
+    _source_folders: dict[str, Path] = field(default_factory=dict)
 
     @classmethod
     def create(cls, root: Path) -> "StoreKit":
@@ -132,16 +195,15 @@ class StoreKit:
         self, argv: list[str], results: list[dict], *, label: str | None = None,
         status: str = "ended", given: dict | None = None, alive: bool = True,
     ) -> int:
-        """An invocation record; ``results`` are ``{kind, run_id, labels,
-        outcome}`` entries (outcome defaults to ``computed``)."""
+        """An invocation record (format 2); ``results`` are ``{kind, run_id,
+        attributes, outcome}`` entries (outcome defaults to ``computed``)."""
         self._seq += 1
         _write_json(self.root / ".invocations" / f"{self._seq}.json", {
-            "format": 1, "seq": self._seq, "record": "invocation", "status": status,
+            "format": 2, "seq": self._seq, "record": "invocation", "status": status,
             "owner": self.owner(alive=alive), "started": "2026-11-24T00:00:00.000Z",
             "ended": None if status == "running" else "2026-11-24T00:00:03.000Z",
             "label": label, "argv": ["camdl", *argv], "given": given or {}, "config_files": [],
-            "results": [{"outcome": "computed", "labels": {}, "failure": None, **r} for r in results],
-            "counts": {"completed": len(results), "failed": 0}, "progress": None,
+            "results": [{"outcome": "computed", "attributes": {}, **r} for r in results],
         })
         return self._seq
 
@@ -150,21 +212,46 @@ class StoreKit:
 
     # -- kinds ----------------------------------------------------------------
 
-    def compiled_model(self, name: str = "sir", *, source: str = "", docs: dict | None = None) -> str:
+    def compiled_model(
+        self, name: str = "sir", *, source: str = "", docs: dict | None = None,
+        declared: dict | None = None, render: dict | None = None, graph: dict | None = None,
+    ) -> str:
+        """A compiled model (``model.ir.json``) and the ``model_source`` it was
+        compiled from: ``source.camdl``, ``docs.json``, ``declared.json``, and
+        ``model.render.json`` / ``model.graph.json`` when given. A command that
+        uses the model lists both (:meth:`model_entries`)."""
+        src_folder = self.root / self.build / "model_source" / f"{name}-{self._hex + 1:012x}"
+        source_id = self._result(src_folder, "model_source", {"name": name})
+        (src_folder / "source.camdl").write_text(source)
+        _write_json(src_folder / "docs.json", docs or {})
+        _write_json(src_folder / "declared.json", declared or declared_model())
+        for fname, body in (("model.render.json", render), ("model.graph.json", graph)):
+            if body is not None:
+                _write_json(src_folder / fname, body)
         folder = self.root / self.build / "compiled_model" / f"{name}-{self._hex + 1:012x}"
         rid = self._result(folder, "compiled_model", {"name": name})
-        (folder / "source.camdl").write_text(source)
         (folder / "model.ir.json").write_text("{}")
-        _write_json(folder / "docs.json", docs or {})
+        self._source_folders[rid] = src_folder
+        self._model_entries[rid] = [
+            {"kind": "model_source", "run_id": source_id, "attributes": {"name": name}, "outcome": "reused"},
+            {"kind": "compiled_model", "run_id": rid, "attributes": {"name": name},
+             "source": {"kind": "model_source", "run_id": source_id}, "outcome": "reused"},
+        ]
         return rid
+
+    def model_entries(self, model_id: str) -> list[dict]:
+        """The listing entries of a command that compiled ``model_id``."""
+        return [dict(e) for e in self._model_entries[model_id]]
 
     def problem(
         self, model: str = "sir", *, source: str = "", docs: dict | None = None,
+        declared: dict | None = None, render: dict | None = None, graph: dict | None = None,
         name: str | None = None,
     ) -> Path:
         """A FitProblem holding ``model.camdl``, and its compiled model. ``name``
         fixes the folder's name (default ``<model>-<12 hex>``)."""
-        model_id = self.compiled_model(model, source=source, docs=docs)
+        model_id = self.compiled_model(model, source=source, docs=docs, declared=declared,
+                                       render=render, graph=graph)
         folder = self.root / self.build / "fit" / (name or f"{model}-{self._hex + 1:012x}")
         self._result(folder, "fit", {"model": {"kind": "compiled_model", "run_id": model_id}})
         (folder / "model.camdl").write_text(source)
@@ -185,7 +272,9 @@ class StoreKit:
         method = {"algorithm": algorithm, "backend": "ode", "chains": 4, **(method or {})}
         mdir = problem / "runs" / (method_dir or f"{algorithm}-{self._hex + 1:012x}")
         leaf = mdir / (seed_dir or f"seed_{seed}-{self._hex + 2:012x}")
-        problem_id = json.loads((problem / "identity.json").read_text())["run_id"]
+        problem_ident = json.loads((problem / "identity.json").read_text())
+        problem_id = problem_ident["run_id"]
+        model_id = problem_ident["identity"]["model"]["run_id"]
         seq = self.next_seq()
         rid = self._result(
             leaf, "fit_run",
@@ -196,6 +285,7 @@ class StoreKit:
             given={"args": {"config": config}, "config": {"path": config, "sha256": "0" * 64, "keys": {}}},
             parent=("fit", problem_id), failure=failure,
         )
+        _SOURCE_OF[leaf.resolve()] = self._source_folders[model_id]
         (leaf / "method.toml").write_text(method_toml(method))
         (leaf / "fit.toml").write_text(fit_toml)
         if status != "running" or meta is not None:
@@ -206,8 +296,9 @@ class StoreKit:
         model = problem.name.rsplit("-", 1)[0]
         self.invocation(
             ["fit", "run", config, "--seed", str(seed)],
-            [{"kind": "fit", "run_id": problem_id, "labels": {"model": model}, "outcome": "reused"},
-             {"kind": "fit_run", "run_id": rid, "labels": {"method": algorithm, "seed": seed},
+            [*self.model_entries(model_id),
+             {"kind": "fit", "run_id": problem_id, "attributes": {"model": model}, "outcome": "reused"},
+             {"kind": "fit_run", "run_id": rid, "attributes": {"method": algorithm, "seed": seed},
               "outcome": "planned" if status == "running" else ("failed" if status == "failed" else "computed")}],
             label=label, status="running" if status == "running" else "ended", alive=alive,
         )
@@ -271,7 +362,7 @@ class StoreKit:
             (folder / "mle.toml").write_text("\n".join(body) + "\n")
             _write_json(folder / "provenance.json", {
                 "best_loglik": pt["loglik"], "method": algorithm, "loglik_type": "ode_marginal"})
-            results.append({"kind": "profile_point", "run_id": rid, "labels": {"start": i}})
+            results.append({"kind": "profile_point", "run_id": rid, "attributes": {"start": i}})
         self.invocation(
             ["profile", f"{model}.camdl"], [] if status == "running" else results,
             label=label, status=status, alive=alive,
@@ -286,11 +377,11 @@ class StoreKit:
 
     def sim(
         self, cells: list[dict], *, model: str = "sir", source: str = "",
-        status: str = "ended", alive: bool = True,
+        declared: dict | None = None, status: str = "ended", alive: bool = True,
     ) -> int:
         """A ``camdl simulate`` command; each of ``cells`` is ``{"params": {...},
         "traj": "<tsv text>", "scenario": [...], "seed": n}``."""
-        model_id = self.compiled_model(model, source=source)
+        model_id = self.compiled_model(model, source=source, declared=declared)
         seq = self.next_seq()
         results = []
         for c in cells:
@@ -303,7 +394,9 @@ class StoreKit:
                 "seed": {"seed": c.get("seed", 1)},
             }, invocation=seq)
             (folder / "traj.tsv").write_text(c["traj"])
+            _SOURCE_OF[folder.resolve()] = self._source_folders[model_id]
             results.append({"kind": "sim", "run_id": rid})
-        self.invocation(["simulate", f"{model}.camdl"], [] if status == "running" else results,
+        self.invocation(["simulate", f"{model}.camdl"],
+                        self.model_entries(model_id) + ([] if status == "running" else results),
                         status=status, alive=alive, given={"args": {"model": f"{model}.camdl"}})
         return seq

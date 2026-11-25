@@ -21,16 +21,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ingest, store
+from . import camdl_cli, ingest, store
 
 # The camdl binary to shell out to; override for a non-PATH install / tests.
-CAMDL_BIN = os.environ.get("CAMDL_BIN", "camdl")
 
 #: The score a particle-filter run (or a fit run with ``record_prequential``)
 #: writes in its own folder.
@@ -51,8 +49,8 @@ class CompareSpec:
 
 
 def camdl_available() -> bool:
-    """Whether the ``camdl`` binary is on PATH (the compare backend needs it)."""
-    return shutil.which(CAMDL_BIN) is not None
+    """Whether the ``camdl`` binary can be found (the compare backend needs it)."""
+    return camdl_cli.resolved() is not None
 
 
 def find_prequential(leaf: Path) -> Path | None:
@@ -184,7 +182,7 @@ def run_compare(
         toml_path = fh.name
 
     def invoke(allow: bool) -> subprocess.CompletedProcess[str]:
-        cmd = [CAMDL_BIN, "compare", "--config", toml_path, "--no-progress"]
+        cmd = [camdl_cli.CAMDL_BIN, "compare", "--config", toml_path, "--no-progress"]
         if allow:
             cmd.append("--allow-mismatched-horizon")
         return subprocess.run(cmd, capture_output=True, text=True)

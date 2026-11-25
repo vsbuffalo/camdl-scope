@@ -1,15 +1,12 @@
-"""Reader tests for the structured-model artifact (``model.render.json``).
-
-No real ``model.render.json`` exists in the reference store yet (the contract is
-merging upstream), so these use a synthetic fixture matching the agreed schema.
-"""
+"""The wire contract for a model's rendered math (``model.render.json``, a
+model-source file): :class:`ModelRender` validates camdlc's output. Where the
+file is found is camdl's answer (:mod:`camdl_scope.model_source`)."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from camdl_scope import model_render
 from camdl_scope.api.models import ModelRender
 
 _EXAMPLE = {
@@ -29,29 +26,8 @@ _EXAMPLE = {
 }
 
 
-def test_has_model_render(tmp_path: Path):
-    assert model_render.has_model_render(tmp_path) is False
-    (tmp_path / "model.render.json").write_text(json.dumps(_EXAMPLE))
-    assert model_render.has_model_render(tmp_path) is True
-
-
-def test_read_absent_is_none(tmp_path: Path):
-    assert model_render.read_model_render(tmp_path) is None
-
-
-def test_read_malformed_is_none(tmp_path: Path):
-    (tmp_path / "model.render.json").write_text("not json{")
-    assert model_render.read_model_render(tmp_path) is None
-    # A JSON array (not an object) is also rejected — the contract is a map.
-    (tmp_path / "model.render.json").write_text("[1, 2, 3]")
-    assert model_render.read_model_render(tmp_path) is None
-
-
-def test_read_roundtrips_and_validates(tmp_path: Path):
-    (tmp_path / "model.render.json").write_text(json.dumps(_EXAMPLE))
-    raw = model_render.read_model_render(tmp_path)
-    assert raw is not None
-    m = ModelRender.model_validate(raw)
+def test_validates_the_agreed_shape():
+    m = ModelRender.model_validate(json.loads(json.dumps(_EXAMPLE)))
     assert m.model == "sir_basic" and m.mode == "indexed"
     assert m.states == ["S", "I", "R"]
     assert m.dimensions[0].name == "region"
