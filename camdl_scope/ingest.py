@@ -1009,7 +1009,7 @@ def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
          ``fit.toml``.
       3. For ``model_ir`` params, the model's ``declared.json`` (expanding
          indexed params).
-      4. Fall back to a FLAT prior on the declared bounds, else Normal(0,1).
+    A parameter neither source declares has no entry: no prior recorded.
     """
     toml = _read_toml(meta.leaf_dir / "fit.toml")
     meta_json = _read_json(meta.leaf_dir / "fit.meta.json")
@@ -1027,7 +1027,7 @@ def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
     for param in meta.estimated:
         source = sources.get(param, "")
         parsed: _ParsedPrior | None = None
-        src_label = "default"
+        src_label = ""
 
         # Preferred source per meta.json.
         if source == "fit_toml" and param in estimate:
@@ -1044,20 +1044,20 @@ def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
             res = _resolve_ir_for_param(param, ir)
             if res is not None:
                 parsed, src_label = res, "model_ir"
-        if parsed is None:
-            # Last resort: a bounds-only flat, else unit normal.
-            b = None
-            if param in estimate and isinstance(estimate[param].get("bounds"), list):
-                bb = estimate[param]["bounds"]
-                if len(bb) == 2:
-                    b = (float(bb[0]), float(bb[1]))
+        if parsed is not None and parsed.family is PriorFamily.UNIFORM and not {"lo", "hi"} <= parsed.args.keys():
+            # `uniform = {}` is uniform over the resolved bounds: the fit's
+            # `bounds`, else the model's `in [lo, hi]` (run spec, "uniform =
+            # {}"). camdl refuses the fit when neither gives one.
+            declared = _resolve_ir_for_param(param, ir)
+            box = parsed.bounds or (declared.bounds if declared is not None else None)
             parsed = (
-                _ParsedPrior(PriorFamily.FLAT, {}, b)
-                if b
-                else _ParsedPrior(PriorFamily.NORMAL, {"mu": 0.0, "sigma": 1.0}, None)
+                parsed._replace(args={"lo": box[0], "hi": box[1]}, bounds=box) if box is not None else None
             )
-            src_label = "default"
-
+        if parsed is None:
+            # No prior recorded. camdl refuses a fit whose prior would fall
+            # back to its last resort, so no default here could describe the
+            # fit: the parameter gets no PriorSpec and is shown without one.
+            continue
         out[param] = PriorSpec(
             param=param,
             family=parsed.family,

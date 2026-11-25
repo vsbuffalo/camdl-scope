@@ -1,0 +1,40 @@
+{
+ "status": 200,
+ "body": {
+  "couplings": [],
+  "edges": [
+   {
+    "advances": null,
+    "from": "S",
+    "id": "infection",
+    "rate": "\\frac{\\beta\\,S\\,I}{N_{0}}",
+    "reads_pool": false,
+    "to": "I"
+   },
+   {
+    "advances": null,
+    "from": "I",
+    "id": "recovery",
+    "rate": "\\gamma\\,I",
+    "reads_pool": false,
+    "to": "R"
+   }
+  ],
+  "model": "sir",
+  "nodes": [
+   {
+    "id": "S",
+    "label": "S"
+   },
+   {
+    "id": "I",
+    "label": "I"
+   },
+   {
+    "id": "R",
+    "label": "R"
+   }
+  ],
+  "plates": []
+ }
+}

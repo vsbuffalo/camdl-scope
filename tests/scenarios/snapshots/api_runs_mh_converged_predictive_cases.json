@@ -1,0 +1,364 @@
+{
+ "status": 200,
+ "body": {
+  "ess_min": 137.1,
+  "horizons": [
+   "free_forward"
+  ],
+  "index_dims": [],
+  "n_draws": 200,
+  "observed": [
+   {
+    "stratum": {},
+    "time": 3.0,
+    "value": 76.0
+   },
+   {
+    "stratum": {},
+    "time": 6.0,
+    "value": 424.0
+   },
+   {
+    "stratum": {},
+    "time": 9.0,
+    "value": 1885.0
+   },
+   {
+    "stratum": {},
+    "time": 12.0,
+    "value": 3506.0
+   },
+   {
+    "stratum": {},
+    "time": 15.0,
+    "value": 2210.0
+   },
+   {
+    "stratum": {},
+    "time": 18.0,
+    "value": 823.0
+   },
+   {
+    "stratum": {},
+    "time": 21.0,
+    "value": 300.0
+   },
+   {
+    "stratum": {},
+    "time": 24.0,
+    "value": 112.0
+   },
+   {
+    "stratum": {},
+    "time": 27.0,
+    "value": 50.0
+   },
+   {
+    "stratum": {},
+    "time": 30.0,
+    "value": 26.0
+   },
+   {
+    "stratum": {},
+    "time": 33.0,
+    "value": 6.0
+   },
+   {
+    "stratum": {},
+    "time": 36.0,
+    "value": 5.0
+   },
+   {
+    "stratum": {},
+    "time": 39.0,
+    "value": 1.0
+   },
+   {
+    "stratum": {},
+    "time": 42.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 45.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 48.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 51.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 54.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 57.0,
+    "value": 0.0
+   },
+   {
+    "stratum": {},
+    "time": 60.0,
+    "value": 0.0
+   }
+  ],
+  "predictive": [
+   {
+    "horizon": "free_forward",
+    "q05": 63.0,
+    "q25": 70.0,
+    "q50": 76.0,
+    "q75": 82.0,
+    "q95": 92.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 3.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 396.95,
+    "q25": 411.75,
+    "q50": 428.0,
+    "q75": 441.25,
+    "q95": 458.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 6.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 1769.9,
+    "q25": 1816.75,
+    "q50": 1854.5,
+    "q75": 1885.0,
+    "q95": 1928.1,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 9.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 3364.9,
+    "q25": 3440.5,
+    "q50": 3491.0,
+    "q75": 3543.5,
+    "q95": 3612.15,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 12.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 2110.95,
+    "q25": 2167.75,
+    "q50": 2203.0,
+    "q75": 2242.25,
+    "q95": 2301.05,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 15.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 747.95,
+    "q25": 777.75,
+    "q50": 798.0,
+    "q75": 817.25,
+    "q95": 847.05,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 18.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 254.95,
+    "q25": 272.75,
+    "q50": 285.0,
+    "q75": 295.0,
+    "q95": 313.15,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 21.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 95.0,
+    "q25": 108.0,
+    "q50": 116.0,
+    "q75": 122.0,
+    "q95": 134.05,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 24.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 40.0,
+    "q25": 46.0,
+    "q50": 50.0,
+    "q75": 55.0,
+    "q95": 61.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 27.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 14.0,
+    "q25": 19.0,
+    "q50": 22.0,
+    "q75": 26.0,
+    "q95": 32.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 30.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 6.0,
+    "q25": 8.0,
+    "q50": 10.0,
+    "q75": 12.0,
+    "q95": 15.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 33.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 1.0,
+    "q25": 3.0,
+    "q50": 4.0,
+    "q75": 6.0,
+    "q95": 8.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 36.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 1.0,
+    "q50": 2.0,
+    "q75": 3.0,
+    "q95": 5.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 39.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 1.0,
+    "q75": 2.0,
+    "q95": 3.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 42.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 1.0,
+    "q95": 2.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 45.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 2.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 48.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 1.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 51.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 0.05,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 54.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 0.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 57.0,
+    "treatment": "posterior"
+   },
+   {
+    "horizon": "free_forward",
+    "q05": 0.0,
+    "q25": 0.0,
+    "q50": 0.0,
+    "q75": 0.0,
+    "q95": 0.0,
+    "scenario": "fitted",
+    "stratum": {},
+    "time": 60.0,
+    "treatment": "posterior"
+   }
+  ],
+  "rhat_max": 1.0058,
+  "run_id": "sir-de73e7604fae~seed_1-103a2110b7b7",
+  "scenarios": [
+   "fitted"
+  ],
+  "stream": "cases",
+  "treatments": [
+   "posterior"
+  ]
+ }
+}

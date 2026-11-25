@@ -8,6 +8,11 @@ is written by the real ``camdl`` binary from the committed inputs in
 case data simulated from the SIR model at ``inputs/truth.toml`` with
 ``camdl simulate sir.camdl --params truth.toml --backend ode --dt 1 --seed 1
 --obs-only``), so regenerating it with a newer camdl shows what changed.
+Besides the fits and profiles below it holds one ``camdl predict`` from
+``PREDICT_FROM`` and one ``camdl simulate`` sweep (``SIM_SWEEP``), and the
+model documents its parameters with ``#'`` comments, so the model source
+views (docs, math, flow graph) are read through camdl. ``make demo`` serves
+this store.
 
 Three subcommands, each a make target:
 
@@ -119,6 +124,10 @@ PROFILES: tuple[Profile, ...] = (
 )
 
 COMPARE = ("pf_pois", "pf_nb")
+#: The fit a prediction is made from (``camdl predict``, free-forward).
+PREDICT_FROM = "mh_converged"
+#: A ``camdl simulate`` sweep of the model at the truth: one cell per beta.
+SIM_SWEEP = ("beta", "lin(0.8,1.0,3)")
 
 
 # ---------------------------------------------------------------------------
@@ -286,6 +295,13 @@ def generate(out: Path) -> None:
                 live.append(str(hb.relative_to(out)))
         profs_m[prof.name] = {"base_id": str(seq), "note": prof.note, "derived": prof.truncate is not None}
 
+    print(f"predict {PREDICT_FROM}", flush=True)
+    _camdl(["predict", fit_runs[PREDICT_FROM], "--no-progress"], out)
+    print("simulate", flush=True)
+    _camdl(["simulate", "sir.camdl", "--params", "truth.toml", "--backend", "ode", "--dt", "1",
+            "--sweep", f"{SIM_SWEEP[0]}={SIM_SWEEP[1]}", "--no-progress"], out)
+    sim_id = str(_latest_invocation(root)["seq"])
+
     # Entry ids depend on every run a problem holds, so they are read once all
     # are in.
     entry = {m.leaf_run_id: m.run_id for m in ingest.discover_runs(root, include_warming=True)}
@@ -295,7 +311,8 @@ def generate(out: Path) -> None:
         rid = entry.get(fit_runs[fit.config]) or scored[leaf.name]
         fits_m[fit.config] = {"run_id": rid, "kind": fit.kind, "note": fit.note, "derived": fit.truncate is not None}
 
-    manifest = {"camdl": _version(), "fits": fits_m, "profiles": profs_m, "live_heartbeats": live}
+    manifest = {"camdl": _version(), "fits": fits_m, "profiles": profs_m, "sim_id": sim_id,
+                "live_heartbeats": live}
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {out}")
 
@@ -345,6 +362,13 @@ def views(out: Path) -> list[View]:
         elif f["kind"] == "mcmc":
             vs.append(View(f"{cfg}-posterior", f"run={rid}&tab=posterior", (f"/api/runs/{rid}/posterior",)))
             vs.append(View(f"{cfg}-diagnostics", f"run={rid}&tab=diagnostics", (f"/api/runs/{rid}/diagnostics",)))
+    rid = m["fits"][PREDICT_FROM]["run_id"]
+    vs.append(View(f"{PREDICT_FROM}-model", f"run={rid}&tab=source",
+                   (f"/api/runs/{rid}", f"/api/runs/{rid}/model-render", f"/api/runs/{rid}/model-graph")))
+    vs.append(View(f"{PREDICT_FROM}-predictive", f"run={rid}&tab=predictive",
+                   (f"/api/runs/{rid}/predictive/cases",)))
+    # The SPA has no deep link to a sim, so this view records the API only.
+    vs.append(View("sim", "", ("/api/sims", f"/api/sims/{m['sim_id']}/series")))
     for name, p in m["profiles"].items():
         vs.append(View(f"profile-{name}", f"profile={p['base_id']}", (f"/api/profiles/{p['base_id']}",)))
     ids = [m["fits"][c]["run_id"] for c in COMPARE]

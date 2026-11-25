@@ -793,3 +793,38 @@ def test_wall_time_reads_the_execution_record(tmp_path: Path):
     # It reaches the summary as the ESS/second denominator.
     (seed / "mh_summary.json").write_text(json.dumps({"n_chains": 1, "rhat": {}, "ess": {}}))
     assert ingest.read_chain_summary(seed).wall_time_secs == 33.25
+
+
+def test_a_parameter_with_no_recorded_prior_gets_none(kit):
+    # Neither the fit file nor the model declares a prior for gamma. camdl
+    # refuses such a fit, so the scope draws nothing rather than a stand-in
+    # density (it used to draw Normal(0, 1)).
+    problem = kit.problem("m", declared=declared_model(parameters=[
+        declared_param("beta", bounds=(0.1, 2.0), prior="log_normal", mu=0.0, sigma=1.0),
+    ]))
+    leaf = kit.fit_run(problem, algorithm="mh", estimated=["beta", "gamma"], fit_toml="[estimate]\n")
+    _trace(leaf, 0, "draw\tbeta\tgamma\n0\t1.0\t0.3\n1\t1.1\t0.31\n")
+    (m,) = ingest.discover_runs(kit.root)
+    priors = ingest.extract_priors(m)
+    assert set(priors) == {"beta"}
+
+
+def test_an_empty_uniform_is_uniform_over_the_resolved_bounds(kit):
+    # `prior = { uniform = {} }` is uniform over the fit's bounds, else the
+    # model's `in [lo, hi]`. It was drawn as Uniform(0, 1), which put half the
+    # prior mass for a parameter on [0.5, 1.5] outside its box.
+    problem = kit.problem("m", declared=declared_model(parameters=[
+        declared_param("gamma", bounds=(0.1, 0.6)),
+    ]))
+    leaf = kit.fit_run(
+        problem, algorithm="mh", estimated=["beta", "gamma"],
+        fit_toml="[estimate]\n"
+                 "beta = { bounds = [0.5, 1.5], prior = { uniform = {} } }\n"
+                 "gamma = { prior = { uniform = {} } }\n",
+    )
+    _trace(leaf, 0, "draw\tbeta\tgamma\n0\t1.0\t0.3\n1\t1.1\t0.31\n")
+    (m,) = ingest.discover_runs(kit.root)
+    priors = ingest.extract_priors(m)
+    assert priors["beta"].family is PriorFamily.UNIFORM
+    assert priors["beta"].args == {"lo": 0.5, "hi": 1.5}
+    assert priors["gamma"].args == {"lo": 0.1, "hi": 0.6} and priors["gamma"].bounds == (0.1, 0.6)

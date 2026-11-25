@@ -63,7 +63,7 @@ class ParamPosterior(BaseModel):
     symbol: str | None = None
     description: str | None = None
     reference: str | None = None
-    source: str  # prior provenance: fit_toml | model_ir | default
+    source: str  # prior provenance: fit_toml | model_ir
     prior: str | None = None  # human-formatted prior, e.g. "LogNormal(μ=-0.6, σ=0.4)"
     # The family the model declared, when this build cannot draw it and read a
     # uniform on the bounds instead. Null on every prior that was honoured.

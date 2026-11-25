@@ -44,7 +44,7 @@ legacy:
 test:
 	uv run pytest -q
 
-## fixture: (re)generate the deterministic golden fit store for dev/tests
+## fixture: (re)generate the deterministic golden fit store the tests read
 fixture:
 	uv run python -m tests.fixtures.make_golden_store
 
@@ -53,9 +53,11 @@ types:
 	uv run python -c "import json; from camdl_scope.api.app import app; print(json.dumps(app.openapi()))" > web/openapi.json
 	cd web && npx --yes openapi-typescript openapi.json -o src/api/types.ts
 
-## demo: serve API + SPA against the golden fixture store (reachable on LAN/Tailscale)
-demo: fixture build
-	uv run camdl-scope --host 0.0.0.0 --port 8800 --store tests/fixtures/golden-store
+## demo: serve API + SPA over the camdl-made scenario store (reachable on LAN/Tailscale)
+##   Built by `make scenarios` (CAMDL_BIN) when missing; delete build/scenarios to rebuild.
+demo: build
+	@test -f build/scenarios/manifest.json || $(MAKE) scenarios
+	uv run camdl-scope --host 0.0.0.0 --port 8800 --store build/scenarios/camdl-store
 
 ## demo-bundle: the static-demo frontend release asset (what CI attaches to a vN.N.N release)
 ##   make demo-bundle TAG=v0.1.0  ->  release/camdl-scope-demo-v0.1.0.tar.gz (+ .sha256)

@@ -4,11 +4,11 @@
   "candidates": [
    {
     "label": "pf_nb",
-    "run_id": "sir_nb-db7f00e5dd86~seed_1-47edc7cef3a2"
+    "run_id": "sir_nb-b3c50672ebb4~seed_1-62a441e19f81"
    },
    {
     "label": "pf_pois",
-    "run_id": "sir-355f8df60419~seed_1-de88f37484fe"
+    "run_id": "sir-994c59b17843~seed_1-3d77c739ed08"
    }
   ],
   "n_without_prequential": 8

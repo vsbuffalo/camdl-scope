@@ -1,0 +1,132 @@
+{
+ "status": 200,
+ "body": {
+  "algorithm": "mh",
+  "algorithm_config": {
+   "algorithm": "mh",
+   "backend": "ode",
+   "chains": 4,
+   "iterations": 16000
+  },
+  "available_prior_streams": [],
+  "available_quantities": [],
+  "available_streams": [
+   "cases"
+  ],
+  "backend": "ode",
+  "calendar": null,
+  "dead_chain_ids": [],
+  "declared_burn_in": 6000,
+  "declared_warmup_pct": 37.5235,
+  "dimensions": [],
+  "estimated": [
+   "beta",
+   "gamma"
+  ],
+  "findings": [
+   {
+    "chain_messages": "<volatile>",
+    "headline": "the chain sampled at lambda = 2.289e-1, a proposal 4x\nnarrower than the posterior covariance it scales (lambda = 1 is\nthe optimum by construction, from the 2.38^2/d factor). Posterior\ntraversal time scales as lambda^-2, so these draws are correlated\nfar more strongly than the chain length suggests: check R-hat and\nESS before reading them as a posterior. Under a particle-filter\nlikelihood a scale far below 1 is estimator noise rather than\nproposal tuning — raise the particle count.  (+2 more)",
+    "kind": "scale_far_from_optimum",
+    "params": [],
+    "severity": "warn"
+   }
+  ],
+  "fit_kind": "posterior",
+  "frozen_chain_ids": [],
+  "groups": {
+   "default_selection": [
+    "beta",
+    "gamma"
+   ],
+   "families": [],
+   "scalars": [
+    "beta",
+    "gamma"
+   ]
+  },
+  "has_model_graph": true,
+  "has_model_render": true,
+  "label": "mh_converged · mh/ode",
+  "leaves": [
+   {
+    "is_open": false,
+    "leaf": "mh-4507cb1ff4e0/seed_1-d33580b5c674",
+    "method": "mh",
+    "run_id": "d33580b5c6748cda84dad3f6c09de976736a582d3b4770c4b5cb1f43becdf078",
+    "status": "completed",
+    "verdict": {
+     "band": "severe",
+     "chains": [],
+     "error": null,
+     "kind": "not_converged",
+     "max_rhat": "2.643",
+     "param": "gamma",
+     "status": "error",
+     "text": "not converged: max R̂ 2.643 on gamma (severe)"
+    }
+   },
+   {
+    "is_open": true,
+    "leaf": "mh-5c79cd68e578/seed_1-103a2110b7b7",
+    "method": "mh",
+    "run_id": "103a2110b7b7375ac76528cea4961801a65637974e10f6f357de48c6aebda7d2",
+    "status": "completed",
+    "verdict": {
+     "band": null,
+     "chains": [],
+     "error": null,
+     "kind": "converged",
+     "max_rhat": "1.006",
+     "param": "beta",
+     "status": "ok",
+     "text": "converged: max R̂ 1.006 on beta"
+    }
+   }
+  ],
+  "max_iter": 15990,
+  "model": "sir",
+  "n_chains": 4,
+  "predict": "free_forward-bd6f12226dd2",
+  "predicts": [
+   {
+    "default": true,
+    "key": "free_forward-bd6f12226dd2",
+    "options": {
+     "allow_forcing_extrapolation": false,
+     "by_chain": false,
+     "disable": [],
+     "enable": [],
+     "mode": "free_forward",
+     "n_draws": 200,
+     "scenarios": [],
+     "seed": 1,
+     "stream": null,
+     "sweep": []
+    }
+   }
+  ],
+  "quantity_scenarios": [],
+  "run_id": "sir-de73e7604fae~seed_1-103a2110b7b7",
+  "status": "done",
+  "streams": [
+   {
+    "index_dims": [],
+    "likelihood": "poisson",
+    "name": "cases",
+    "value_kind": "count"
+   }
+  ],
+  "target_sweeps": 16000,
+  "verdict": {
+   "band": null,
+   "chains": [],
+   "error": null,
+   "kind": "converged",
+   "max_rhat": "1.006",
+   "param": "beta",
+   "status": "ok",
+   "text": "converged: max R̂ 1.006 on beta"
+  }
+ }
+}

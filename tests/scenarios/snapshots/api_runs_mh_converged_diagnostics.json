@@ -94,9 +94,9 @@
   "leaves": [
    {
     "is_open": false,
-    "leaf": "mh-4507cb1ff4e0/seed_1-4b975c50da52",
+    "leaf": "mh-4507cb1ff4e0/seed_1-d33580b5c674",
     "method": "mh",
-    "run_id": "4b975c50da526cbf55c2200cd81667536f4b3ee2b9fd0aea569566013688b79f",
+    "run_id": "d33580b5c6748cda84dad3f6c09de976736a582d3b4770c4b5cb1f43becdf078",
     "status": "completed",
     "verdict": {
      "band": "severe",
@@ -111,9 +111,9 @@
    },
    {
     "is_open": true,
-    "leaf": "mh-5c79cd68e578/seed_1-64fc2e7b28f0",
+    "leaf": "mh-5c79cd68e578/seed_1-103a2110b7b7",
     "method": "mh",
-    "run_id": "64fc2e7b28f02f7244490f84faba3faace1a44568ff8d8f0ae7890ff6776d8c9",
+    "run_id": "103a2110b7b7375ac76528cea4961801a65637974e10f6f357de48c6aebda7d2",
     "status": "completed",
     "verdict": {
      "band": null,
@@ -173,7 +173,7 @@
     "rhat_text": null,
     "sd": 0.0137361,
     "sep": 0.0768517,
-    "symbol": null
+    "symbol": "\\beta"
    },
    {
     "ess_bulk": 142.52,
@@ -194,7 +194,7 @@
     "rhat_text": null,
     "sd": 0.0154881,
     "sep": 0.0794985,
-    "symbol": null
+    "symbol": "\\gamma"
    }
   ],
   "particle_health": {
@@ -207,7 +207,7 @@
    "renewal_profile": [],
    "stats": []
   },
-  "run_id": "sir-7d8f7a9d0579~seed_1-64fc2e7b28f0",
+  "run_id": "sir-de73e7604fae~seed_1-103a2110b7b7",
   "sampler_panels": [
    {
     "columns": [

@@ -13,8 +13,14 @@
 time_unit = 'days
 compartments { S, I, R }
 parameters {
+  #' per-capita transmission rate, per day
+  #' @symbol \beta
+  #' @ref Anderson & May 1991
   beta  : rate  in [0.5, 1.5]
+  #' recovery rate, per day; the mean infectious period is 1/gamma
+  #' @symbol \gamma
   gamma : rate  in [0.1, 0.6]
+  #' the population size that scales the contact rate
   N0    : count in [100, 100000]
 }
 transitions {

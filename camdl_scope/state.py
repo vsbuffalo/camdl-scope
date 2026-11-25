@@ -256,7 +256,7 @@ class PriorSpec:
     param: str
     family: PriorFamily
     args: dict[str, float] = field(default_factory=dict)
-    source: str = "unknown"  # fit_toml | model_ir | default
+    source: str = "unknown"  # fit_toml | model_ir
     bounds: tuple[float, float] | None = None
     unsupported: str | None = None  # declared family this reader cannot model
 

@@ -1,0 +1,59 @@
+{
+ "status": 200,
+ "body": {
+  "definitions": [],
+  "dimensions": [],
+  "dynamics": [
+   {
+    "state": "S",
+    "tex": "\\dot{S} = -\\frac{\\beta\\,S\\,I}{N_{0}}"
+   },
+   {
+    "state": "I",
+    "tex": "\\dot{I} = \\frac{\\beta\\,S\\,I}{N_{0}} - \\gamma\\,I"
+   },
+   {
+    "state": "R",
+    "tex": "\\dot{R} = \\gamma\\,I"
+   }
+  ],
+  "mode": "indexed",
+  "model": "sir",
+  "parameters": [
+   {
+    "description": "per-capita transmission rate, per day",
+    "name": "beta",
+    "symbol": "\\beta"
+   },
+   {
+    "description": "recovery rate, per day; the mean infectious period is 1/gamma",
+    "name": "gamma",
+    "symbol": "\\gamma"
+   },
+   {
+    "description": "the population size that scales the contact rate",
+    "name": "N0",
+    "symbol": "N_{0}"
+   }
+  ],
+  "states": [
+   "S",
+   "I",
+   "R"
+  ],
+  "transitions": [
+   {
+    "name": "infection",
+    "products": "I",
+    "rate": "\\frac{\\beta\\,S\\,I}{N_{0}}",
+    "reactants": "S"
+   },
+   {
+    "name": "recovery",
+    "products": "R",
+    "rate": "\\gamma\\,I",
+    "reactants": "I"
+   }
+  ]
+ }
+}

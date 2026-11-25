@@ -8,37 +8,37 @@
      0.5,
      1.5
     ],
-    "description": null,
+    "description": "per-capita transmission rate, per day",
     "ess": 137.13,
     "is_objective": false,
     "mean": 0.911581,
     "name": "beta",
-    "prior": "Uniform(0, 1)",
+    "prior": "Uniform(0.5, 1.5)",
     "prior_unsupported": null,
     "q05": 0.88907,
     "q25": 0.902319,
     "q50": 0.911502,
     "q75": 0.920576,
     "q95": 0.934768,
-    "reference": null,
+    "reference": "Anderson & May 1991",
     "rhat": 1.00584,
     "rhat_status": "ok",
     "rhat_text": null,
     "sd": 0.0137378,
     "source": "fit_toml",
-    "symbol": null
+    "symbol": "\\beta"
    },
    {
     "bounds": [
      0.1,
      0.6
     ],
-    "description": null,
+    "description": "recovery rate, per day; the mean infectious period is 1/gamma",
     "ess": 142.52,
     "is_objective": false,
     "mean": 0.313006,
     "name": "gamma",
-    "prior": "Uniform(0, 1)",
+    "prior": "Uniform(0.1, 0.6)",
     "prior_unsupported": null,
     "q05": 0.287527,
     "q25": 0.302492,
@@ -51,7 +51,7 @@
     "rhat_text": null,
     "sd": 0.01549,
     "source": "fit_toml",
-    "symbol": null
+    "symbol": "\\gamma"
    },
    {
     "bounds": null,
@@ -98,7 +98,7 @@
     "symbol": null
    }
   ],
-  "run_id": "sir-7d8f7a9d0579~seed_1-64fc2e7b28f0",
+  "run_id": "sir-de73e7604fae~seed_1-103a2110b7b7",
   "warmup_cutoff": 6000,
   "warmup_pct": null
  }
