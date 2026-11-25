@@ -87,8 +87,7 @@ def discover_scored(root: Path) -> list[ScoredRun]:
                 record = store.read_run_record(leaf)
                 if pq is None or ident is None or record is None:
                     continue
-                method = ident.body.get("chain", {}).get("method", {})
-                if method.get("algorithm") not in ingest.SCORING_ALGORITHMS:
+                if store.read_fit_algorithm(leaf) not in ingest.SCORING_ALGORITHMS:
                     continue
                 config = record.given.get("config")
                 stem = Path(config["path"]).stem if isinstance(config, dict) and config.get("path") else problem.name

@@ -30,7 +30,7 @@ def _write_prequential(path: Path, level: float, n: int = 60) -> None:
         for i in range(n)
     ]
     path.write_text(json.dumps(
-        {"schema_version": 1, "t0": 1, "provenance": "plug_in",
+        {"schema_version": 7, "t0": 1, "provenance": "plug_in", "conditioning": "in_sample",
          "steps": steps, "warnings": []}
     ))
 

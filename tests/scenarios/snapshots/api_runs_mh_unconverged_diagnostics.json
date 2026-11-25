@@ -103,27 +103,10 @@
   "frozen_chains": [],
   "leaves": [
    {
-    "is_open": false,
-    "leaf": "mh-0bed90cd9493/seed_1-2aa09aa93e11",
-    "method": "mh",
-    "run_id": "2aa09aa93e11b993f5e31be1909fe54e881e97137cd95b144cb63c35a5b9b41c",
-    "status": "completed",
-    "verdict": {
-     "band": null,
-     "chains": [],
-     "error": null,
-     "kind": "converged",
-     "max_rhat": "1.006",
-     "param": "beta",
-     "status": "ok",
-     "text": "converged: max R̂ 1.006 on beta"
-    }
-   },
-   {
     "is_open": true,
-    "leaf": "mh-0f3710d7a463/seed_1-e499c749ab94",
+    "leaf": "mh-0d18c43f6586/seed_1-a5049b178a35",
     "method": "mh",
-    "run_id": "e499c749ab94b2dc045a2c7aaaa6595a97a33c6fb23c2bb1729fde067df9ed4b",
+    "run_id": "a5049b178a3505a943c95f04c5b0d740de1fbe79a4adf42667401c3161e919b3",
     "status": "completed",
     "verdict": {
      "band": "severe",
@@ -134,6 +117,23 @@
      "param": "gamma",
      "status": "error",
      "text": "not converged: max R̂ 2.643 on gamma (severe)"
+    }
+   },
+   {
+    "is_open": false,
+    "leaf": "mh-594d81c39125/seed_1-7abc6f55ebba",
+    "method": "mh",
+    "run_id": "7abc6f55ebbad47ecad14b74581a1c6176ae6654e58b911f3bcfa11efa15e08c",
+    "status": "completed",
+    "verdict": {
+     "band": null,
+     "chains": [],
+     "error": null,
+     "kind": "converged",
+     "max_rhat": "1.006",
+     "param": "beta",
+     "status": "ok",
+     "text": "converged: max R̂ 1.006 on beta"
     }
    }
   ],
@@ -217,7 +217,7 @@
    "renewal_profile": [],
    "stats": []
   },
-  "run_id": "sir-fde7d4346413~seed_1-e499c749ab94",
+  "run_id": "sir-f45968a35dee~seed_1-a5049b178a35",
   "sampler_panels": [
    {
     "columns": [

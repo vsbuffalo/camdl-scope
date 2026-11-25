@@ -9,9 +9,11 @@ from camdl_scope import sims
 from tests.storekit import StoreKit
 
 # Two compartments (S, E) over two village strata (va, vb); state-major columns.
-_HEADER = "t\tS_va\tS_vb\tE_va\tE_vb\tflow_inoc_va\tflow_inoc_vb"
-_ROWS_A = ["0\t10\t20\t1\t2\t0\t0", "1\t8\t18\t3\t4\t1\t1"]
-_ROWS_B = ["0\t100\t200\t0\t0\t0\t0", "1\t90\t180\t10\t20\t5\t5"]
+# camdl's stored-cell header: the instant ``time``, then the period ``t_start``,
+# ``t_stop`` that the row's flows cover.
+_HEADER = "time\tt_start\tt_stop\tS_va\tS_vb\tE_va\tE_vb\tflow_inoc_va\tflow_inoc_vb"
+_ROWS_A = ["0\t0\t0\t10\t20\t1\t2\t0\t0", "1\t0\t1\t8\t18\t3\t4\t1\t1"]
+_ROWS_B = ["0\t0\t0\t100\t200\t0\t0\t0\t0", "1\t0\t1\t90\t180\t10\t20\t5\t5"]
 
 _SOURCE = """\
 # toy model
@@ -67,7 +69,7 @@ def test_roles_follow_column_names(tmp_path: Path):
     _sim(tmp_path)
     m = sims.discover_sims(tmp_path)[0].members[0]
     roles = sims.resolve_roles(m)
-    assert roles["t"] == "time"
+    assert roles["time"] == roles["t_start"] == roles["t_stop"] == "time"
     assert roles["S_va"] == "state" and roles["E_vb"] == "state"
     assert roles["flow_inoc_va"] == "flow"
 

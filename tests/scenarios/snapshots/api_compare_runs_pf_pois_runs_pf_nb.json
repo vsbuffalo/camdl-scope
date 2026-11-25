@@ -1,12 +1,14 @@
 {
  "status": 200,
  "body": {
-  "baseline": "sir-b9ed29d5285a~seed_1-c05dc9b8a9e6",
+  "baseline": "sir-36094e16ba5e~seed_1-adebd4f6798c",
   "commensurable": true,
   "metrics": [
    "elpd",
    "crps",
-   "pit_cov90"
+   "wis",
+   "pit_cov90",
+   "cov50"
   ],
   "missing_prequential": [],
   "notes": [
@@ -32,7 +34,7 @@
     "mean_crps": 8.59204,
     "overconfident": false,
     "pit_cov90": 0.95,
-    "run_id": "sir-b9ed29d5285a~seed_1-c05dc9b8a9e6",
+    "run_id": "sir-36094e16ba5e~seed_1-adebd4f6798c",
     "se_delta_elpd": null,
     "t_score": 20
    },
@@ -49,7 +51,7 @@
     "mean_crps": 28.2619,
     "overconfident": false,
     "pit_cov90": 0.95,
-    "run_id": "sir_nb-8ebccb1fffa0~seed_1-a391b01df044",
+    "run_id": "sir_nb-9f2e5e067ab9~seed_1-6bd85b7d8e60",
     "se_delta_elpd": 4.48572,
     "t_score": 20
    }

@@ -32,6 +32,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import tomllib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -237,6 +238,30 @@ def read_run_record(folder: Path) -> RunRecord | None:
         failure=str(failure["reason"]) if isinstance(failure, dict) and failure.get("reason") else None,
         given=given if isinstance(given, dict) else {},
     )
+
+
+METHOD_FILE = "method.toml"
+
+
+def read_fit_method(folder: Path) -> dict:
+    """A fit run's ``[method]`` table, from its ``method.toml``, which camdl
+    writes when it claims the run. Its keys are the fit file's own
+    (``algorithm = "nl-sbplx"``, ``backend = "ode"``), which is why a reader
+    takes the method from here and not from ``identity.json``: the identity
+    holds camdl's typed hash input (``{"NlSbplx": {...}}``), whose variant and
+    enum names are camdl's Rust names. Empty when the file is not there yet."""
+    try:
+        with (folder / METHOD_FILE).open("rb") as fh:
+            method = tomllib.load(fh).get("method")
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    return method if isinstance(method, dict) else {}
+
+
+def read_fit_algorithm(folder: Path) -> str:
+    """A fit run's algorithm as its fit file names it (``pmmh``, ``nl-sbplx``,
+    ``pfilter``), or ``""`` before ``method.toml`` is written."""
+    return str(read_fit_method(folder).get("algorithm") or "")
 
 
 # ----------------------------------------------------------------------------

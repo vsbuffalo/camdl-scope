@@ -164,18 +164,11 @@ def _read_toml(path: Path) -> dict:
         return {}
 
 
-def read_method(seed_dir: Path) -> dict:
-    """The run's ``[method]`` table, from its own ``method.toml`` (written when
-    the run starts)."""
-    method = _read_toml(seed_dir / "method.toml").get("method")
-    return method if isinstance(method, dict) else {}
-
-
 def read_expected_starts(seed_dir: Path) -> int | None:
     """How many starts (chains) the run was configured with — ``[method]``
     ``chains`` — or ``None``. A hint, not a promise: ``starts = "single"``
     collapses a run to one start."""
-    v = read_method(seed_dir).get("chains")
+    v = store.read_fit_method(seed_dir).get("chains")
     return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
 
 
@@ -477,11 +470,6 @@ class _Run:
         )
 
 
-def _chain_identity(ident: store.Identity) -> dict:
-    chain = ident.body.get("chain")
-    return chain if isinstance(chain, dict) else {}
-
-
 def _read_run(leaf: Path, view: _StoreView) -> _Run | None:
     """The run in ``leaf``, or ``None`` when its records are not there yet (a
     claim being made) or it is not a fit run."""
@@ -489,9 +477,9 @@ def _read_run(leaf: Path, view: _StoreView) -> _Run | None:
     record = store.read_run_record(leaf)
     if ident is None or record is None or ident.kind != "fit_run":
         return None
-    chain = _chain_identity(ident)
-    method = chain.get("method")
-    algorithm = str(method.get("algorithm") or "") if isinstance(method, dict) else ""
+    chain = ident.body.get("chain")
+    chain = chain if isinstance(chain, dict) else {}
+    algorithm = store.read_fit_algorithm(leaf)
     seed_block = chain.get("seed")
     seed = seed_block.get("seed") if isinstance(seed_block, dict) else None
     paths = _seed_chain_paths(leaf)
@@ -540,7 +528,7 @@ def _run_meta(
 ) -> RunMeta:
     leaf = run.leaf
     meta = _read_json(leaf / "fit.meta.json")
-    method = read_method(leaf)
+    method = store.read_fit_method(leaf)
     # Each sampler budgets its run in its own unit: PGAS counts ``sweeps``,
     # PMMH/MH/IF2 ``iterations``, NUTS ``samples`` drawn after ``warmup``. They
     # are the same number to a progress bar, so they collapse to one field.
@@ -562,7 +550,7 @@ def _run_meta(
         leaf_dir=leaf,
         chain_paths=_nonempty(run.chain_paths) or run.chain_paths,
         model=str(problem_names.get("model") or ""),
-        algorithm=run.algorithm or str(method.get("algorithm") or "unknown"),
+        algorithm=run.algorithm or "unknown",
         backend=backend,
         estimated=list(meta.get("estimated", [])),
         target_sweeps=int(target) if target is not None else None,

@@ -5,7 +5,7 @@ Each simulation cell is a ``sim`` result (camdl run-store proposal, "On disk")::
     <build>/sim/<model>/<settings>/<params>/<scenario>/seed_<n>-<12 hex>/
         identity.json  # the cell: its model, settings, params.values, scenario, seed
         run.json       # status, and the invocation that claimed it
-        traj.tsv       # WIDE trajectory: one row per time t, a column per
+        traj.tsv       # WIDE trajectory: one row per instant ``time``, a column per
                        # (state|flow × stratum), fully expanded
 
 A *sim* here is one ``camdl simulate`` command, and its members are the cells
@@ -36,7 +36,7 @@ from . import store
 SIM_KIND = "sim"
 SIM_DEPTH = 5
 #: The time columns of a wide trajectory.
-TIME_COLUMNS = ("t", "t_start", "t_stop", "time")
+TIME_COLUMNS = ("time", "t_start", "t_stop")
 
 
 @dataclass(frozen=True)
@@ -215,7 +215,7 @@ def _read_header(path: Path) -> list[str]:
 
 def resolve_roles(member: SimMember) -> dict[str, str]:
     """Column → role for a member's trajectory, by camdl's naming: a time
-    column (``t``, ``t_start``, ``t_stop``), a ``flow_`` column, or a state.
+    column (``time``, ``t_start``, ``t_stop``), a ``flow_`` column, or a state.
     Columns are the same across a sim's members (only params sweep), so callers
     resolve once."""
     roles: dict[str, str] = {}
@@ -234,8 +234,10 @@ def _cols_by_role(roles: dict[str, str], role: str) -> list[str]:
 
 
 def _time_col(roles: dict[str, str]) -> str | None:
-    ts = _cols_by_role(roles, "time")
-    return ts[0] if ts else None
+    """The instant a row's states are read at: camdl's ``time`` column. The
+    other time columns, ``t_start`` and ``t_stop``, bound the period the row's
+    flows cover, so they are not the axis."""
+    return "time" if roles.get("time") == "time" else None
 
 
 def _token_suffix_len(a: str, b: str) -> int:

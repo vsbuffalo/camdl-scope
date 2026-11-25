@@ -486,7 +486,6 @@ def leaf_rows(problem: Path) -> list[LeafRow]:
             ident = store.read_identity(sd)
         except store.UnsupportedRecord:
             ident = None
-        method = (ident.body.get("chain") or {}).get("method") or {} if ident else {}
         verdict = leaf_verdict(sd, ask_camdl=False)
         try:
             rec = store.read_run_record(sd)
@@ -500,7 +499,7 @@ def leaf_rows(problem: Path) -> list[LeafRow]:
         if verdict.kind == "failed":
             status = "failed"
         rows.append(LeafRow(
-            leaf=f"{sd.parent.name}/{sd.name}", method=str(method.get("algorithm") or sd.parent.name),
+            leaf=f"{sd.parent.name}/{sd.name}", method=store.read_fit_algorithm(sd) or "unknown",
             run_id=ident.run_id if ident else None,
             status=status, verdict=verdict,
         ))

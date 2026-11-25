@@ -64,6 +64,13 @@ def _dead_pid() -> int:
     return proc.pid
 
 
+
+def _method_variant(algorithm: str) -> str:
+    """camdl's ``MethodIdentity`` variant for an algorithm: ``nl-sbplx`` is
+    ``NlSbplx``, ``pmmh`` is ``Pmmh``. ``identity.json`` holds it in this form."""
+    return "".join(part.capitalize() for part in algorithm.split("-"))
+
+
 @dataclass
 class StoreKit:
     root: Path
@@ -182,7 +189,7 @@ class StoreKit:
         seq = self.next_seq()
         rid = self._result(
             leaf, "fit_run",
-            {"chain": {"method": {"algorithm": algorithm, "settings": json.dumps(method)},
+            {"chain": {"method": {_method_variant(algorithm): {"backend": "Ode"}},
                        "seed": {"seed": seed}, "problem": {"kind": "fit", "run_id": problem_id}},
              "length": 0, "resumed_from": None},
             status=status, alive=alive, invocation=seq,
