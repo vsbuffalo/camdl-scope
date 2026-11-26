@@ -10,8 +10,8 @@ time unit and date origin), and, for a ``.camdl`` model that camdlc rendered,
 
 Which model source answers for a result is camdl's rule (``Store::listings``:
 the invocation records that listed the result, a label's alone, failed and
-busy listings passed over, a running one marked unfinished). The scope does not
-restate it. It runs ``camdl path <result folder> model_source:<name>`` and
+busy listings passed over, a running one marked unfinished), and it answers for
+a fit that is still running. The scope does not restate it. It runs ``camdl path <result folder> model_source:<name>`` and
 reads the file camdl names.
 
 A lookup has three outcomes, kept apart because the views treat them apart:
@@ -27,7 +27,6 @@ A lookup has three outcomes, kept apart because the views treat them apart:
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 from dataclasses import dataclass
 from functools import lru_cache
@@ -59,10 +58,10 @@ class LookupFailed:
 
 Lookup = Found | Absent | LookupFailed
 
-#: How camdl refuses a name the result's model source does not hold:
-#: ``error: the model_source c011d787615b has no `model_source:render`; its
-#: files are declared, docs, source``.
-_ABSENT = re.compile(r"has no `model_source:\w+`")
+#: ``camdl path``'s exit status when the result holds no such file (an IR-only
+#: model's ``model_source:render``). It exits 1 for a lookup that failed or a
+#: misspelled name, and 2 for a usage error.
+_EXIT_ABSENT = 3
 
 
 def locate(root: Path, result: Path, name: SourceFile) -> Lookup:
@@ -87,7 +86,7 @@ def _locate(root: Path, result: Path, name: SourceFile, _stamp: tuple[int, int])
     if out.returncode == 0:
         return Found(Path(out.stdout.strip()))
     reason = _error_line(out.stderr) or f"camdl path exited {out.returncode}"
-    return Absent(reason) if _ABSENT.search(reason) else LookupFailed(reason)
+    return Absent(reason) if out.returncode == _EXIT_ABSENT else LookupFailed(reason)
 
 
 def _error_line(stderr: str) -> str:

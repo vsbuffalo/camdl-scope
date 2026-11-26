@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import tomllib
 from pathlib import Path
 
 import numpy as np
@@ -142,7 +143,6 @@ FIT_META = {
     "data_hashes": {"cases": "demo0001"},
     "estimated": PARAM_NAMES,
     "fixed": {"N0": 1_000_000.0},
-    "resolved_priors": [{"param": p, "source": "fit_toml"} for p in PARAM_NAMES],
     "parameters_provenance": {},
     "schema": SCHEMA,
 }
@@ -191,6 +191,14 @@ bounds = [-5.0, 5.0]
 mu = 0.0
 sigma = 1.0
 """
+
+
+def _resolved_priors() -> list[dict]:
+    """``fit.meta.json``'s ``resolved_priors`` as camdl writes them (schema 5):
+    each parameter's prior and bounds as resolved from ``FIT_TOML``."""
+    estimate = tomllib.loads(FIT_TOML)["estimate"]
+    return [{"param": p, "source": "fit_toml", "prior": estimate[p]["prior"], "bounds": estimate[p]["bounds"]}
+            for p in PARAM_NAMES]
 
 
 def _trace_for_chain(rng: np.random.Generator, chain: int) -> list[list[float]]:
@@ -320,13 +328,12 @@ def build(out: Path) -> Path:
     """Write the golden store under ``out`` and return the run's own folder."""
     rng = np.random.default_rng(0)
     kit = StoreKit.create(out)
-    problem = kit.problem("seir_patch_demo", name=RUN_DIR, docs=DOCS)
-    (problem / "model.graph.json").write_text(
-        json.dumps(MODEL_GRAPH, indent=2, ensure_ascii=False) + "\n")
+    problem = kit.problem("seir_patch_demo", name=RUN_DIR, docs=DOCS, graph=MODEL_GRAPH)
     seed_dir = kit.fit_run(
         problem, algorithm="pgas", seed=1, method_dir=POSTERIOR_DIR, seed_dir=SEED_DIR,
         method={"backend": "chain_binomial", "chains": N_CHAINS, "sweeps": N_SWEEPS, "burn_in": 300},
-        estimated=PARAM_NAMES, meta=FIT_META, fit_toml=FIT_TOML, config="seir_patch_demo.toml",
+        estimated=PARAM_NAMES, meta={**FIT_META, "schema_version": 5, "resolved_priors": _resolved_priors()},
+        fit_toml=FIT_TOML, config="seir_patch_demo.toml",
     )
 
     header = ["sweep", *PARAM_NAMES, "log_likelihood", "log_posterior"]

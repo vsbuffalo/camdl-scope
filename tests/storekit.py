@@ -89,29 +89,6 @@ def fake_locate(root: Path, result: Path, name: str):
     return model_source.Found(path)
 
 
-def _expr(value: float) -> dict:
-    """A number as camdl's ``declared.json`` writes an expression: a constant,
-    with a negative one as ``neg`` of its magnitude."""
-    const = {"const": {"value": abs(float(value))}}
-    return {"un_op": {"op": "neg", "arg": const}} if value < 0 else const
-
-
-def declared_param(
-    name: str, *, dims: list[str] | None = None, bounds: tuple[float, float] | None = None,
-    prior: str | None = None, **args: float,
-) -> dict:
-    """One ``declared.json`` parameter in camdl's shape: ``bounds`` as
-    expression trees, ``prior`` as a family with named expression arguments."""
-    return {
-        "name": name, "dims": dims or [], "kind": "real", "dim": None,
-        "bounds": None if bounds is None else {
-            "lo": {"tree": _expr(bounds[0])}, "hi": {"tree": _expr(bounds[1])}},
-        "prior": None if prior is None else {
-            "family": prior, "args": [{"name": k, "value": _expr(v)} for k, v in args.items()],
-            "pool_over": None},
-    }
-
-
 def declared_model(
     *, parameters: list[dict] | None = None, compartments: list[str] | None = None,
     time_unit: str = "days", origin: str | None = None,
@@ -290,7 +267,7 @@ class StoreKit:
         (leaf / "fit.toml").write_text(fit_toml)
         if status != "running" or meta is not None:
             _write_json(leaf / "fit.meta.json", {
-                "schema_version": 3, "estimated": estimated if estimated is not None else ["beta", "gamma"],
+                "schema_version": 5, "estimated": estimated if estimated is not None else ["beta", "gamma"],
                 **(meta or {}),
             })
         model = problem.name.rsplit("-", 1)[0]

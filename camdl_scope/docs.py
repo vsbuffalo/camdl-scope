@@ -122,9 +122,8 @@ class ModelDocs:
     def for_param(self, coord: str) -> DocBlock | None:
         """Resolve an estimated *coordinate* to its parameter :class:`DocBlock`.
 
-        Exact match first; else the longest base-name prefix, mirroring the
-        ``<base>_<Level>`` expansion of indexed model params that
-        :func:`camdl_scope.ingest._resolve_ir_for_param` resolves (``k_raw_Bo``
+        Exact match first; else the longest base-name prefix, for the
+        ``<base>_<Level>`` expansion of indexed model params (``k_raw_Bo``
         inherits the doc of ``k_raw``). Returns ``None`` if nothing matches.
         """
         exact = self.parameters.get(coord)

@@ -37,7 +37,6 @@ import logging
 import math
 import re
 import time
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -159,14 +158,6 @@ def _read_json(path: Path) -> dict:
     except (OSError, json.JSONDecodeError):
         return {}
     return rec if isinstance(rec, dict) else {}
-
-
-def _read_toml(path: Path) -> dict:
-    try:
-        with path.open("rb") as fh:
-            return tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError):
-        return {}
 
 
 def read_expected_starts(seed_dir: Path) -> int | None:
@@ -863,11 +854,6 @@ _TOML_FAMILY = {
                                                    "lower": "lo", "upper": "hi"}),
 }
 
-# Same families, model-IR (.camdl) spelling: `~ log_normal(mu=, sigma=)` etc.
-# The IR uses the same distribution names, so we share the table.
-_IR_FAMILY = _TOML_FAMILY
-
-
 class _ParsedPrior(NamedTuple):
     """One parsed prior declaration, before it is bound to a parameter name.
 
@@ -905,166 +891,32 @@ def _prior_from_toml_entry(entry: dict) -> _ParsedPrior:
     return _ParsedPrior(PriorFamily.FLAT, {}, bounds, declared)
 
 
-class _NotAConstant(ValueError):
-    """An expression in ``declared.json`` that is not a number written out."""
-
-
-def _constant(tree: object) -> float:
-    """The number a ``declared.json`` expression tree writes: a constant, or
-    ``neg`` of one (``-1.0`` is ``{"un_op": {"op": "neg", "arg": {"const":
-    {"value": 1.0}}}}``). Any other expression (one that reads another
-    quantity, or does arithmetic) raises :class:`_NotAConstant`: its value is
-    camdl's to compute, not the scope's."""
-    if isinstance(tree, dict):
-        if isinstance(tree.get("const"), dict) and isinstance(tree["const"].get("value"), (int, float)):
-            return float(tree["const"]["value"])
-        op = tree.get("un_op")
-        if isinstance(op, dict) and op.get("op") == "neg":
-            return -_constant(op.get("arg"))
-    raise _NotAConstant(json.dumps(tree)[:80])
-
-
-def _declared_prior(param: dict) -> _ParsedPrior:
-    """One ``declared.json`` parameter's box and prior. A declaration the
-    scope cannot draw (a family outside :data:`_IR_FAMILY`, a prior pooled over
-    a dimension, an argument or bound that is an expression) keeps what it can
-    and names what it lost in ``unsupported``."""
-    bounds = None
-    b = param.get("bounds")
-    try:
-        if isinstance(b, dict):
-            bounds = (_constant((b.get("lo") or {}).get("tree")), _constant((b.get("hi") or {}).get("tree")))
-    except _NotAConstant:
-        return _ParsedPrior(PriorFamily.FLAT, {}, None, "bounds given as an expression")
-    prior = param.get("prior")
-    if not isinstance(prior, dict):
-        # No `~`: the parameter declares a box and nothing more, which is a
-        # flat prior on that box and not a gap.
-        return _ParsedPrior(PriorFamily.FLAT, {}, bounds)
-    family_name = str(prior.get("family") or "")
-    if prior.get("pool_over"):
-        return _ParsedPrior(PriorFamily.FLAT, {}, bounds, f"{family_name} pooled over {prior['pool_over']}")
-    fam_entry = _IR_FAMILY.get(family_name)
-    if fam_entry is None:
-        return _ParsedPrior(PriorFamily.FLAT, {}, bounds, family_name)
-    family, rename = fam_entry
-    args: dict[str, float] = {}
-    for a in prior.get("args") or []:
-        if not isinstance(a, dict) or a.get("name") not in rename:
-            continue
-        try:
-            args[rename[a["name"]]] = _constant(a.get("value"))
-        except _NotAConstant:
-            return _ParsedPrior(PriorFamily.FLAT, {}, bounds, f"{family_name} with an expression argument")
-    return _ParsedPrior(family, args, bounds)
-
-
-def _declared_priors(meta: RunMeta) -> dict[str, _ParsedPrior]:
-    """Every parameter the model declares, by base name (``k_raw`` for
-    ``k_raw[patch]``), from the ``declared.json`` of the model source camdl
-    names for the run. Empty, with the reason logged, when camdl cannot name
-    it."""
-    if meta.store_root is None:
-        return {}
-    found = model_source.locate(meta.store_root, meta.leaf_dir, "declared")
-    if not isinstance(found, model_source.Found):
-        _log.warning("no declared model for %s: %s", meta.leaf_dir, found.reason)
-        return {}
-    try:
-        declared = model_source.read_object(found.path)
-    except ValueError as e:
-        _log.warning("%s", e)
-        return {}
-    return {
-        str(p["name"]): _declared_prior(p)
-        for p in declared.get("parameters") or []
-        if isinstance(p, dict) and p.get("name")
-    }
-
-
-def _resolve_ir_for_param(
-    param: str, ir: dict[str, _ParsedPrior]
-) -> _ParsedPrior | None:
-    """Match an estimated coordinate to an IR entry, allowing for the
-    ``<base>_<Patch>`` expansion of indexed model params (``k_raw[patch]``
-    -> ``k_raw_Bo``)."""
-    if param in ir:
-        return ir[param]
-    # Longest matching base prefix `<base>_...`.
-    best = None
-    for base in ir:
-        if param.startswith(base + "_"):
-            if best is None or len(base) > len(best):
-                best = base
-    return ir[best] if best is not None else None
+#: The ``fit.meta.json`` schema from which ``resolved_priors`` records each
+#: prior's distribution and bounds, not only where it came from.
+RESOLVED_PRIORS_SCHEMA = 5
 
 
 def extract_priors(meta: RunMeta) -> dict[str, PriorSpec]:
-    """Resolve the prior family+args for every estimated coordinate.
-
-    Strategy (most reliable first):
-      1. ``fit.meta.json`` ``resolved_priors`` tells us the *source* per param
-         (``fit_toml`` | ``model_ir``).
-      2. For ``fit_toml`` params, parse the ``[estimate]`` block of the run's
-         ``fit.toml``.
-      3. For ``model_ir`` params, the model's ``declared.json`` (expanding
-         indexed params).
-    A parameter neither source declares has no entry: no prior recorded.
-    """
-    toml = _read_toml(meta.leaf_dir / "fit.toml")
+    """Each estimated coordinate's prior as camdl resolved it for the fit:
+    ``fit.meta.json``'s ``resolved_priors``, whose ``prior`` is the
+    distribution in the fit file's own form (``{"log_normal": {"mu": -1.0,
+    "sigma": 0.5}}``, ``{"flat": {}}`` for an optimiser's flat fallback) and
+    whose ``bounds`` is the box the fit searched (an infinite end written
+    ``"inf"``). A parameter it does not list, and every parameter of a
+    ``fit.meta.json`` older than schema 5, has no entry: no prior recorded."""
     meta_json = _read_json(meta.leaf_dir / "fit.meta.json")
-    estimate = (toml.get("estimate", {}) or {})
-
-    sources = {
-        d["param"]: d.get("source", "")
-        for d in meta_json.get("resolved_priors", [])
-        if isinstance(d, dict) and "param" in d
-    }
-
-    ir = _declared_priors(meta)
-
+    version = meta_json.get("schema_version")
+    if not isinstance(version, int) or version < RESOLVED_PRIORS_SCHEMA:
+        return {}
     out: dict[str, PriorSpec] = {}
-    for param in meta.estimated:
-        source = sources.get(param, "")
-        parsed: _ParsedPrior | None = None
-        src_label = ""
-
-        # Preferred source per meta.json.
-        if source == "fit_toml" and param in estimate:
-            parsed, src_label = _prior_from_toml_entry(estimate[param]), "fit_toml"
-        elif source == "model_ir":
-            res = _resolve_ir_for_param(param, ir)
-            if res is not None:
-                parsed, src_label = res, "model_ir"
-
-        # Fallbacks regardless of declared source.
-        if parsed is None and param in estimate:
-            parsed, src_label = _prior_from_toml_entry(estimate[param]), "fit_toml"
-        if parsed is None:
-            res = _resolve_ir_for_param(param, ir)
-            if res is not None:
-                parsed, src_label = res, "model_ir"
-        if parsed is not None and parsed.family is PriorFamily.UNIFORM and not {"lo", "hi"} <= parsed.args.keys():
-            # `uniform = {}` is uniform over the resolved bounds: the fit's
-            # `bounds`, else the model's `in [lo, hi]` (run spec, "uniform =
-            # {}"). camdl refuses the fit when neither gives one.
-            declared = _resolve_ir_for_param(param, ir)
-            box = parsed.bounds or (declared.bounds if declared is not None else None)
-            parsed = (
-                parsed._replace(args={"lo": box[0], "hi": box[1]}, bounds=box) if box is not None else None
-            )
-        if parsed is None:
-            # No prior recorded. camdl refuses a fit whose prior would fall
-            # back to its last resort, so no default here could describe the
-            # fit: the parameter gets no PriorSpec and is shown without one.
+    for entry in meta_json.get("resolved_priors") or []:
+        if not isinstance(entry, dict) or not entry.get("param") or not isinstance(entry.get("prior"), dict):
             continue
+        parsed = _prior_from_toml_entry({"prior": entry["prior"], "bounds": entry.get("bounds")})
+        param = str(entry["param"])
         out[param] = PriorSpec(
-            param=param,
-            family=parsed.family,
-            args=parsed.args,
-            source=src_label,
-            bounds=parsed.bounds,
-            unsupported=parsed.unsupported,
+            param=param, family=parsed.family, args=parsed.args,
+            source=str(entry.get("source") or ""), bounds=parsed.bounds, unsupported=parsed.unsupported,
         )
     return out
 

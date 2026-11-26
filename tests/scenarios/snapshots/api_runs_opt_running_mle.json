@@ -18,12 +18,12 @@
      0.5,
      1.5
     ],
-    "description": null,
+    "description": "per-capita transmission rate, per day",
     "name": "beta",
-    "reference": null,
+    "reference": "Anderson & May 1991",
     "restart_hi": 0.911461,
     "restart_lo": 0.911461,
-    "symbol": null,
+    "symbol": "\\beta",
     "value": 0.911461
    },
    {
@@ -31,12 +31,12 @@
      0.1,
      0.6
     ],
-    "description": null,
+    "description": "recovery rate, per day; the mean infectious period is 1/gamma",
     "name": "gamma",
     "reference": null,
     "restart_hi": 0.312817,
     "restart_lo": 0.312817,
-    "symbol": null,
+    "symbol": "\\gamma",
     "value": 0.312817
    }
   ],
@@ -66,7 +66,7 @@
     }
    }
   ],
-  "run_id": "sir-1c649e265d53~seed_2-69492cd18ada",
+  "run_id": "sir-500dbca16484~seed_2-56b053f00959",
   "searches": [
    {
     "best_loglik": -47.8097,
