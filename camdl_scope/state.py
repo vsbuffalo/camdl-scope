@@ -36,6 +36,11 @@ from .schema import ObsSchema
 # coordinate, so it must never leak into ``values`` as a fake parameter.
 AUX_COLUMNS: tuple[str, ...] = (
     "log_likelihood",
+    # IF2's objectives, written by the method about itself: ``loglik`` is NA
+    # while the run goes and a clean particle-filter value once it ends;
+    # ``if2_perturbed_loglik`` is the in-run value under IF2's perturbations.
+    "loglik",
+    "if2_perturbed_loglik",
     "log_complete_data_ll",
     "log_posterior",
     "trajectory_renewal",

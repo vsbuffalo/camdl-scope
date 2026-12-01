@@ -1,0 +1,73 @@
+"""A running IF2 fit shows its per-iteration parameter traces.
+
+camdl's IF2 streams ``chain_<k>/parameter_traces.tsv`` while it runs: a ``#``
+version comment, a header whose iteration column is ``iteration``, and a
+``loglik`` column that is the literal ``NA`` until the run ends (the in-run
+value is ``if2_perturbed_loglik``). None of its chains has finished, so the
+restart table is empty; the run must still be listed, with every row plotted
+from iteration 0 (IF2 has no burn-in to trim).
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tests.storekit import StoreKit
+
+PARAMS = ["beta", "gamma"]
+ROWS = 30
+
+
+def _trace(chain: int) -> str:
+    head = "\t".join(["iteration", "loglik", "if2_perturbed_loglik", *PARAMS])
+    body = [
+        "\t".join([str(i), "NA", str(-200.0 + i - chain),
+                   *[str(0.1 * (k + 1) + 0.001 * i + chain) for k in range(len(PARAMS))]])
+        for i in range(ROWS)
+    ]
+    return "\n".join(["# camdl 0.9.0", head, *body]) + "\n"
+
+
+@pytest.fixture
+def run_id(tmp_path, monkeypatch):
+    kit = StoreKit.create(tmp_path / "camdl-store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    problem = kit.problem(name="if2-live")
+    leaf = kit.fit_run(
+        problem, algorithm="if2", status="running", meta=None,
+        method={"chains": 2, "iterations": 100},
+        fit_toml="[estimate]\n" + "".join(f"{p} = {{}}\n" for p in PARAMS),
+    )
+    for c in range(2):
+        tp = leaf / f"chain_{c}" / "parameter_traces.tsv"
+        tp.parent.mkdir(parents=True)
+        tp.write_text(_trace(c))
+    kit.beat(leaf, phase="if2", step=ROWS, total=100)
+    return problem.name
+
+
+def _client() -> TestClient:
+    from camdl_scope.api.app import app
+    return TestClient(app)
+
+
+def test_a_running_if2_fit_is_listed_with_its_declared_parameters(run_id):
+    runs = _client().get("/api/runs").json()
+    run = next(r for r in runs if r["run_id"] == run_id)
+    assert run["chain_ids"] == [0, 1]
+    assert run["max_iter"] == ROWS - 1
+    assert _client().get(f"/api/runs/{run_id}").json()["estimated"] == PARAMS
+
+
+def test_if2_traces_return_every_row_from_iteration_zero(run_id):
+    body = _client().get(f"/api/runs/{run_id}/traces").json()
+    by_param = {t["param"]: t for t in body["traces"]}
+    assert set(by_param) == {*PARAMS, "if2_perturbed_loglik"}  # loglik is all NA: no panel
+    assert not body["all_warmup"]
+    for t in by_param.values():
+        assert sorted(s["chain"] for s in t["series"]) == [0, 1]
+        for s in t["series"]:
+            assert s["iters"] == list(range(ROWS))
+    chain1 = next(s for s in by_param["beta"]["series"] if s["chain"] == 1)
+    assert chain1["values"][0] == pytest.approx(1.1)
