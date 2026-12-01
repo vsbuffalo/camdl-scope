@@ -273,6 +273,19 @@ export function PriorTab({
   const priorStreams = run.data?.available_prior_streams ?? []
   const toDate = dayToDate(run.data?.calendar)
   const unsupported = (data?.rows ?? []).filter((r) => r.prior_unsupported)
+  const rows = data?.rows ?? []
+  // Two separate gaps, each with its own cause. A run inside its burn-in has no
+  // post-warm-up draws. camdl stores the resolved priors (fit.meta.json's
+  // resolved_priors) only when a run ends, so a running fit has none either.
+  const noPosterior = rows.every((r) => r.post_mean == null)
+  const noPriors = rows.every((r) => r.prior_label == null)
+  const whyEmpty = [
+    noPosterior && 'There are no post-warm-up draws yet.',
+    noPriors &&
+      (run.data?.status === 'done' || run.data?.status === 'failed'
+        ? "This run's fit.meta.json records no resolved priors (camdl wrote it before it saved them)."
+        : "camdl stores each parameter's resolved prior (resolved_priors in fit.meta.json) when the run ends, so none is recorded yet."),
+  ].filter(Boolean).join(' ')
 
   return (
     <div className="max-w-4xl">
@@ -315,15 +328,15 @@ export function PriorTab({
           />
         )}
 
-        {data && data.rows.length === 0 && (
-          <MutedNotice
-            bordered={false}
-            title="No draws yet"
-            detail="This run hasn't produced post-warm-up draws to compare against its priors."
-          />
+        {data && noPosterior && noPriors && (
+          <MutedNotice bordered={false} title="Nothing to compare yet" detail={whyEmpty} />
         )}
 
-        {data && data.rows.length > 0 && unsupported.length > 0 && (
+        {data && noPriors && !noPosterior && (
+          <MutedNotice bordered={false} title="No priors recorded" detail={whyEmpty} />
+        )}
+
+        {data && !(noPosterior && noPriors) && unsupported.length > 0 && (
           <MutedNotice
             bordered={false}
             title={`${unsupported.length === 1 ? 'One prior is' : `${unsupported.length} priors are`} not modelled by this build`}
@@ -338,7 +351,7 @@ export function PriorTab({
           />
         )}
 
-        {data && data.rows.length > 0 && (
+        {data && !(noPosterior && noPriors) && (
           <>
             <div className="scroll-x-visible overflow-x-auto">
               <table className="w-full border-collapse font-mono text-[11px] tabular-nums">
