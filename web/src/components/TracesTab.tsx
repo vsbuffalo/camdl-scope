@@ -216,22 +216,22 @@ export function TracesTab({
         isPlaceholderData && 'opacity-60',
       )}
     >
-      {if2 ? (
+      {if2 && (
         <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
           IF2 traces are the path of a cooling search, not posterior draws; while the run is going
           the log-likelihood shown is the perturbed in-run value (if2_perturbed_loglik).
         </p>
-      ) : (
-        <WarmupControl
-          value={warmupPct}
-          declaredPct={warmupDeclaredPct}
-          onChange={onWarmupPct}
-          cutoff={data?.warmup_cutoff ?? null}
-          nTail={null}
-        />
       )}
+      <WarmupControl
+        value={warmupPct}
+        declaredPct={warmupDeclaredPct}
+        onChange={onWarmupPct}
+        cutoff={data?.warmup_cutoff ?? null}
+        nTail={null}
+        noBurnIn={if2}
+      />
 
-      {!if2 && chainIds.length > 1 && (
+      {chainIds.length > 1 && (
         <ChainSelect
           chainIds={chainIds}
           excluded={excludedChains}

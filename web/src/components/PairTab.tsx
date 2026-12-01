@@ -152,23 +152,23 @@ export function PairTab({
         draws.isPlaceholderData && 'opacity-60',
       )}
     >
-      {if2 ? (
-        <p className="bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
+      {if2 && (
+        <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
           Each point is one iteration of one chain's IF2 search: the filter's mean
           of each parameter at that iteration. The cloud traces the path of a
           cooling search, so read it for where the chains go and whether they meet,
           not as a posterior or a confidence region. The log-likelihood available
           to pair against is the perturbed in-run value (if2_perturbed_loglik).
         </p>
-      ) : (
-        <WarmupControl
-          value={warmupPct}
-          declaredPct={warmupDeclaredPct}
-          onChange={onWarmupPct}
-          cutoff={posterior.data?.warmup_cutoff ?? draws.data?.warmup_cutoff ?? null}
-          nTail={posterior.data?.n_tail ?? null}
-        />
       )}
+      <WarmupControl
+        value={warmupPct}
+        declaredPct={warmupDeclaredPct}
+        onChange={onWarmupPct}
+        cutoff={if2 ? (draws.data?.warmup_cutoff ?? null) : (posterior.data?.warmup_cutoff ?? draws.data?.warmup_cutoff ?? null)}
+        nTail={if2 ? null : (posterior.data?.n_tail ?? null)}
+        noBurnIn={if2}
+      />
 
       {draws.data?.all_warmup && (
         <p className="border-t border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
@@ -178,7 +178,7 @@ export function PairTab({
         </p>
       )}
 
-      {!if2 && chainIds.length > 1 && (
+      {chainIds.length > 1 && (
         <ChainSelect
           chainIds={chainIds}
           excluded={excludedChains}

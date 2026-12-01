@@ -83,3 +83,19 @@ def test_if2_pair_draws_are_every_iteration_of_every_chain(run_id):
     n_rows = _trace(0).count("\n") - 2  # the comment and header lines
     assert d["n_draws"] == 2 * n_rows
     assert sorted(set(d["chain"])) == [0, 1]
+
+
+def test_if2_pair_and_traces_take_the_same_chain_and_warm_up_controls(run_id):
+    """With no slider set, every iteration is shown and the cutoff reported is
+    the first one; a slider value trims the start of each search; a chain
+    include-list restricts both views, as for a sampler."""
+    c = _client()
+    d = c.get(f"/api/runs/{run_id}/draws?max_draws=5000").json()
+    t = c.get(f"/api/runs/{run_id}/traces?max_points=4000").json()
+    assert d["warmup_cutoff"] == 0 and t["warmup_cutoff"] == 0
+    half = c.get(f"/api/runs/{run_id}/draws?max_draws=5000&warmup_pct=50").json()
+    assert 0 < half["n_draws"] < d["n_draws"]
+    one = c.get(f"/api/runs/{run_id}/draws?max_draws=5000&chains=1").json()
+    assert set(one["chain"]) == {1}
+    one_t = c.get(f"/api/runs/{run_id}/traces?max_points=4000&chains=1").json()
+    assert all(s["chain"] == 1 for tr in one_t["traces"] for s in tr["series"])

@@ -12,6 +12,8 @@ interface WarmupControlProps {
   cutoff: number | null
   /** `n_tail` from the latest response — post-warmup draws per chain. */
   nTail: number | null
+  /** The method has no burn-in (IF2): at rest every iteration is shown. */
+  noBurnIn?: boolean
 }
 
 /**
@@ -25,9 +27,13 @@ export function WarmupControl({
   declaredPct,
   cutoff,
   nTail,
+  noBurnIn = false,
 }: WarmupControlProps) {
   const declared = value == null
-  const pct = value ?? declaredPct ?? 50
+  // A method with no burn-in (IF2) shows every iteration until the viewer
+  // chooses to drop the start of each chain; a sampler without a declared
+  // burn-in falls back to half.
+  const pct = value ?? declaredPct ?? (noBurnIn ? 0 : 50)
   const shown = Math.round(pct)
   return (
     <div className="border-b border-hairline px-3 py-2.5">
@@ -41,10 +47,21 @@ export function WarmupControl({
         <span className="text-[11px] text-faint">
           {declared && declaredPct != null
             ? `the run's declared burn-in (${shown}% of each chain), as camdl uses`
-            : declared
-              ? 'the run declares no burn-in; discarding the first half'
-              : `discard first ${shown}% of each chain`}
+            : declared && noBurnIn
+              ? 'IF2 has no burn-in: every iteration is shown'
+              : declared
+                ? 'the run declares no burn-in; discarding the first half'
+                : `discard first ${shown}% of each chain`}
         </span>
+        {!declared && noBurnIn && !DEMO && (
+          <button
+            type="button"
+            className="text-[11px] text-accent underline-offset-2 hover:underline"
+            onClick={() => onChange(null)}
+          >
+            show every iteration
+          </button>
+        )}
         {!declared && declaredPct != null && !DEMO && (
           <button
             type="button"

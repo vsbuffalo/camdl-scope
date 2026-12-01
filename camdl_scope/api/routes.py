@@ -1248,10 +1248,11 @@ def get_draws(
             draws={p: [] for p in params}, prior=prior, prior_density={},
         )
     all_warmup = _all_warmup(rs, warmup_pct)
-    s = _build_draws(meta, rs, _first_shown_iter(rs, warmup_pct, cutoff), max_draws)
+    first = _first_shown_iter(rs, warmup_pct, cutoff)
+    s = _build_draws(meta, rs, first, max_draws)
     return DrawsResponse(
         run_id=run_id, warmup_pct=warmup_pct, all_warmup=all_warmup,
-        warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else cutoff),
+        warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else first),
         n_draws=len(s.chain), params=params, objectives=s.objectives,
         chain=s.chain, draws={k: v.tolist() for k, v in s.cols.items()},
         prior=prior, prior_density=_prior_curves(rs, params, s.cols, prior),
@@ -1622,7 +1623,7 @@ def get_traces(
         if series:
             traces.append(ParamTrace(param=p, series=series))
     return TracesResponse(
-        run_id=run_id, warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else cutoff),
+        run_id=run_id, warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else trim_at),
         params=[t.param for t in traces], traces=traces, all_warmup=all_warmup,
     )
 
