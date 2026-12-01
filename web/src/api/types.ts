@@ -935,6 +935,11 @@ export interface components {
             /** Params */
             params: string[];
             /**
+             * All Warmup
+             * @default false
+             */
+            all_warmup: boolean;
+            /**
              * Objectives
              * @default []
              */

@@ -166,6 +166,17 @@ def _warmup_cutoff(rs: RunState, warmup_pct: int | None) -> int:
     return int(lo + (hi - lo) * warmup_pct / 100.0)
 
 
+def _all_warmup(rs: RunState, warmup_pct: int | None) -> bool:
+    """Whether the run is still inside its declared burn-in, so every row is
+    warm-up. Trimming at the cutoff would then leave at most the last row of
+    each chain, which is when a sampler is most worth watching, so the trace
+    and pair views show every row and say it is warm-up. A cutoff the viewer
+    chose on the slider is honoured as set."""
+    declared, last = rs.meta.declared_burn_in, rs.max_iter()
+    return (warmup_pct is None and declared is not None
+            and last is not None and last < declared)
+
+
 def _declared_warmup_pct(rs: RunState) -> float | None:
     """The declared warm-up as a share of the iterations on disk, for placing
     the slider; ``None`` when the run declares none or has no draws yet."""
@@ -1222,9 +1233,11 @@ def get_draws(
             n_draws=0, params=params, objectives=[], chain=[],
             draws={p: [] for p in params}, prior=prior, prior_density={},
         )
-    s = _build_draws(meta, rs, cutoff, max_draws)
+    all_warmup = _all_warmup(rs, warmup_pct)
+    s = _build_draws(meta, rs, (rs.min_iter() or 0) if all_warmup else cutoff, max_draws)
     return DrawsResponse(
-        run_id=run_id, warmup_pct=warmup_pct, warmup_cutoff=cutoff,
+        run_id=run_id, warmup_pct=warmup_pct, all_warmup=all_warmup,
+        warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else cutoff),
         n_draws=len(s.chain), params=params, objectives=s.objectives,
         chain=s.chain, draws={k: v.tolist() for k, v in s.cols.items()},
         prior=prior, prior_density=_prior_curves(rs, params, s.cols, prior),
@@ -1555,13 +1568,7 @@ def get_traces(
     rs = build_run_state(meta)
     _select_chains(rs, chains)
     cutoff = _warmup_cutoff(rs, warmup_pct)
-    # While a run is inside its declared burn-in every row is warm-up, and the
-    # trim below would leave at most the last row of each chain. That is when a
-    # sampler is most worth watching, so show all its rows and say they are
-    # warm-up. A cutoff the viewer chose on the slider is honoured as set.
-    declared, last = meta.declared_burn_in, rs.max_iter()
-    all_warmup = (warmup_pct is None and declared is not None
-                  and last is not None and last < declared)
+    all_warmup = _all_warmup(rs, warmup_pct)
     trim_at = (rs.min_iter() or 0) if all_warmup else cutoff
 
     objectives = [
@@ -1599,7 +1606,7 @@ def get_traces(
         if series:
             traces.append(ParamTrace(param=p, series=series))
     return TracesResponse(
-        run_id=run_id, warmup_cutoff=(int(declared) if all_warmup else cutoff),
+        run_id=run_id, warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else cutoff),
         params=[t.param for t in traces], traces=traces, all_warmup=all_warmup,
     )
 

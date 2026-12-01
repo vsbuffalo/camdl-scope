@@ -106,3 +106,20 @@ def test_a_slider_cutoff_inside_burn_in_is_honoured(kit):
     t = _client().get(f"/api/runs/{rid}/traces?warmup_pct=50&max_points=4000").json()
     assert t["all_warmup"] is False
     assert all(s["iters"][0] >= t["warmup_cutoff"] > 0 for tr in t["traces"] for s in tr["series"])
+
+
+def test_inside_burn_in_the_pair_draws_are_every_chains_warm_up_rows(kit):
+    rows = 425
+    rid = _pulled_run(kit, rows=rows, progress_age=10)
+    d = _client().get(f"/api/runs/{rid}/draws?max_draws=5000").json()
+    assert d["all_warmup"] is True and d["warmup_cutoff"] == BURN_IN
+    assert d["params"] == PARAMS
+    assert d["n_draws"] == sum(rows + c for c in range(N_CHAINS))
+    assert sorted(set(d["chain"])) == list(range(N_CHAINS))
+
+
+def test_past_burn_in_the_pair_draws_are_post_warm_up_only(kit):
+    rid = _pulled_run(kit, rows=800, progress_age=10)
+    d = _client().get(f"/api/runs/{rid}/draws?max_draws=5000").json()
+    assert d["all_warmup"] is False
+    assert d["n_draws"] == sum(800 + c - BURN_IN for c in range(N_CHAINS))

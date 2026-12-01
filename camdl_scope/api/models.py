@@ -128,6 +128,9 @@ class DrawsResponse(BaseModel):
     warmup_cutoff: int
     n_draws: int
     params: list[str]
+    #: The run is still inside its declared burn-in: the rows are warm-up
+    #: draws, returned so the sampler can be watched, and are not a posterior.
+    all_warmup: bool = False
     # Objective columns (log_posterior / log_likelihood) present in the trace,
     # included row-aligned in `draws` so they can be paired against parameters
     # (Stan's lp__). Listed separately from `params` — they're diagnostics, not

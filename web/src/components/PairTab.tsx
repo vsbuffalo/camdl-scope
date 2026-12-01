@@ -154,6 +154,14 @@ export function PairTab({
         nTail={posterior.data?.n_tail ?? null}
       />
 
+      {draws.data?.all_warmup && (
+        <p className="border-t border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
+          <span className="font-medium text-ink">Still in burn-in.</span> These are warm-up draws,
+          all before the declared burn-in of {draws.data.warmup_cutoff}: they show where the chains
+          are and how they move, not the posterior.
+        </p>
+      )}
+
       {chainIds.length > 1 && (
         <ChainSelect
           chainIds={chainIds}
