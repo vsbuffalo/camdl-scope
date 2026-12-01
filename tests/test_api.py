@@ -47,6 +47,17 @@ def test_health_sees_the_store(client):
     body = r.json()
     assert body["status"] == "ok"
     assert body["runs"] == 1
+    assert "discovery_error" not in body
+
+
+def test_health_names_why_discovery_failed(client, tmp_path):
+    """An invocation record this build cannot read fails every run listing;
+    health stays 200 but says why, rather than reporting an empty store."""
+    inv = next((tmp_path / ".invocations").glob("*.json"))
+    inv.write_text(inv.read_text().replace('"format": 2', '"format": 99', 1))
+    body = client.get("/api/health").json()
+    assert body["runs"] == 0
+    assert "format 99" in body["discovery_error"]
 
 
 def test_list_runs_one_documented_run(client):

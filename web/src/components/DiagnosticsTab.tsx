@@ -5,6 +5,7 @@ import type {
   DiagnosticsResponse,
   LeafRowModel,
   ParamDiagnostic,
+  RhatWithheldGroup,
   SamplerPanel,
 } from '@/api/client'
 import { useDiagnostics } from '@/api/queries'
@@ -19,16 +20,21 @@ import { TargetDecomposition } from '@/components/TargetDecomposition'
 import { CrossChainMatrix } from '@/components/CrossChainMatrix'
 import { ParticleHealth, fmtFraction } from '@/components/ParticleHealth'
 import { fmtEss, fmtRhat, fmtTick, fmtValue } from '@/lib/format'
-import { statusChipClasses, statusTextClass } from '@/lib/convergence'
+import {
+  statusChipClasses,
+  statusTextClass,
+  withheldReason,
+  withheldTitle,
+} from '@/lib/convergence'
 import { cn } from '@/lib/utils'
 import { ink, token } from '@/lib/theme'
+import { Tex } from '@/components/Tex'
 
 
 // Mixing-bar palette: a bar within the healthy band is quiet neutral; one
 // outside it lights up red. The band itself is a faint emerald wash.
 const BAR_IN = token('body-dim') // neutral-600 — within the healthy band
 const BAR_OUT = ink('mark-red') // red-600 — outside the band
-import { Tex } from '@/components/Tex'
 const BAND_FILL = ink('mark-emerald') // emerald-500 — faint healthy-zone wash
 const BAND_RULE = ink('mark-emerald-rule') // emerald-400 — band edges
 const FRAME = token('line') // neutral-200 — hairline frame
@@ -340,6 +346,56 @@ function LeafTable({ leaves }: { leaves: LeafRowModel[] }) {
   )
 }
 
+/** Why camdl computed an R̂ but will not grade it. camdl keeps the raw
+ *  number in the leaf's summary JSON and records the refusal only in its
+ *  end-of-run report, so without this the R̂ column reads as an uncoloured
+ *  measurement with no reason given. */
+function RhatWithheldNote({ group, nParams }: { group: RhatWithheldGroup; nParams: number }) {
+  const which =
+    nParams > 0 && group.params.length >= nParams
+      ? 'every parameter'
+      : group.params.join(', ')
+  return (
+    <div className="mt-1.5 rounded-sm border border-accent-line bg-accent-surface px-2 py-1.5">
+      <p className="font-mono text-[11px] font-medium text-ink">
+        R̂ withheld for {which} — {withheldReason(group.refusal)}
+      </p>
+      {group.refusal === 'point_start' ? (
+        <div className="mt-0.5 space-y-1 text-[11px] leading-snug text-muted">
+          <p>
+            All{group.n_chains != null ? ` ${group.n_chains}` : ''} chains began at one point
+            {group.starts && (
+              <>
+                {' '}(<span className="font-mono">{group.starts}</span>)
+              </>
+            )}
+            . R̂ compares the spread between chains with the spread within them,
+            and chains that start together agree by construction until they have
+            mixed, so camdl does not read R̂ as a convergence verdict here, and the
+            R̂ column is left uncoloured. The numbers are camdl's raw values, kept
+            for reference.
+          </p>
+          <p>
+            A shared start can only pull R̂ toward 1, so a value well above 1 still
+            means the chains have not mixed; a value near 1 means nothing. For an
+            informative R̂, start the chains from a spread rule (
+            <span className="font-mono">from_prior</span>,{' '}
+            <span className="font-mono">{'{ from_posterior = "@handle" }'}</span>,{' '}
+            <span className="font-mono">uniform_unconstrained</span>,{' '}
+            <span className="font-mono">lhs</span>).
+          </p>
+        </div>
+      ) : (
+        <p className="mt-0.5 text-[11px] leading-snug text-muted">
+          camdl computed these R̂ values but does not read them as a convergence
+          verdict, so the R̂ column is left uncoloured; the numbers are shown for
+          reference.
+        </p>
+      )}
+    </div>
+  )
+}
+
 /** The verdict header + the findings list (or the all-clear line). */
 function Verdict({ data }: { data: DiagnosticsResponse }) {
   const isCamdl = data.source === 'camdl'
@@ -408,6 +464,10 @@ function Verdict({ data }: { data: DiagnosticsResponse }) {
       >
         {data.verdict.text}
       </p>
+
+      {data.rhat_withheld.map((g) => (
+        <RhatWithheldNote key={`${g.refusal}:${g.starts ?? ''}`} group={g} nParams={data.params.length} />
+      ))}
 
       <LeafTable leaves={data.leaves} />
 
@@ -607,10 +667,21 @@ function ParamTable({
                 </td>
                 <td
                   className={cn('px-2 py-1.5 text-right', rhatClass(p))}
-                  title={p.rhat == null && p.rhat_refused ? `camdl reported no R̂: ${p.rhat_refused.replace(/_/g, ' ')}` : undefined}
+                  title={
+                    p.rhat == null && p.rhat_refused
+                      ? `camdl reported no R̂: ${p.rhat_refused.replace(/_/g, ' ')}`
+                      : p.rhat_withheld
+                        ? withheldTitle(p.rhat_withheld)
+                        : undefined
+                  }
                 >
                   {p.rhat == null && p.rhat_refused ? (
                     <span className="text-faint">{p.rhat_refused.replace(/_/g, ' ')}</span>
+                  ) : p.rhat_withheld ? (
+                    <span className="text-faint">
+                      {p.rhat_text ?? fmtRhat(p.rhat)}
+                      <sup>†</sup>
+                    </span>
                   ) : (
                     (p.rhat_text ?? fmtRhat(p.rhat))
                   )}

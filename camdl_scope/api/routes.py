@@ -59,6 +59,7 @@ from .models import (
     ChainMessage,
     ChainMixing,
     PanelColumn,
+    RhatWithheldGroup,
     PriorPosteriorResponse,
     PriorPosteriorRow,
     SamplerPanel,
@@ -748,6 +749,7 @@ def _param_posterior(
         ess=_finite_or_none(ess_v),
         rhat_text=_number_label(rhat_v),
         rhat_status=("neutral" if is_objective else _rhat_status(param, summary, verdict)),
+        rhat_withheld=(None if is_objective else _withheld_refusal(param, summary)),
         is_objective=is_objective,
     )
 
@@ -1640,6 +1642,26 @@ def _rhat_status(
     )
 
 
+def _withheld_refusal(param: str, summary: ChainSummary | None) -> str | None:
+    """camdl's reason for not grading this parameter's R̂, or ``None``."""
+    w = summary.rhat_withheld.get(param) if summary is not None else None
+    return w.refusal if w is not None else None
+
+
+def _rhat_withheld_groups(summary: ChainSummary | None) -> list[RhatWithheldGroup]:
+    """camdl's R̂ refusals grouped by reason (and the start rule and chain
+    count it names), parameters in the summary's order."""
+    if summary is None:
+        return []
+    groups: dict[tuple, list[str]] = {}
+    for p, w in summary.rhat_withheld.items():
+        groups.setdefault((w.refusal, w.n_chains, w.starts), []).append(p)
+    return [
+        RhatWithheldGroup(refusal=r, n_chains=n, starts=st, params=ps)
+        for (r, n, st), ps in groups.items()
+    ]
+
+
 def _number_label(x: float | None) -> str | None:
     """A non-finite number as camdl spells it (``NaN``, ``inf``, ``-inf``), for
     the wire, where a JSON number cannot be one. ``None`` for a finite value or
@@ -1807,6 +1829,9 @@ def get_diagnostics(
         logpost_label=meta.backend.logpost_label,
         ess_per_iter=ess_per_iter, ess_per_sec=ess_per_sec,
         stats_vintage=(summ.stats_vintage if summ is not None else None),
+        # From the full-run report even when the numbers fall back to a live
+        # chain subset: chains that began at one point still did.
+        rhat_withheld=_rhat_withheld_groups(reported),
     )
     if rs.max_iter() is None:
         return DiagnosticsResponse(
@@ -1853,6 +1878,7 @@ def get_diagnostics(
             sep=_finite_or_none(diag.chain_separation.get(p)),
             ess_per_chain=[_fnum(x) for x in epc],
             rhat_refused=(summ.rhat_refused.get(p) if summ is not None else None),
+            rhat_withheld=_withheld_refusal(p, reported),
         ))
 
     mixing = None

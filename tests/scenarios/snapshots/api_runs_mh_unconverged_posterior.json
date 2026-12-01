@@ -24,6 +24,7 @@
     "rhat": 2.2989,
     "rhat_status": "error",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 0.0844887,
     "source": "fit_toml",
     "symbol": "\\beta"
@@ -49,6 +50,7 @@
     "rhat": 2.64336,
     "rhat_status": "error",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 0.0907545,
     "source": "fit_toml",
     "symbol": "\\gamma"
@@ -71,6 +73,7 @@
     "rhat": 2.88154,
     "rhat_status": "neutral",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 46.0105,
     "source": "derived",
     "symbol": null
@@ -93,6 +96,7 @@
     "rhat": 2.88154,
     "rhat_status": "neutral",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 46.0105,
     "source": "derived",
     "symbol": null

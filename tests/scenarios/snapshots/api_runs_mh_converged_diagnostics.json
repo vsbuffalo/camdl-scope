@@ -171,6 +171,7 @@
     "rhat_refused": null,
     "rhat_status": "ok",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 0.0137361,
     "sep": 0.0768517,
     "symbol": "\\beta"
@@ -192,6 +193,7 @@
     "rhat_refused": null,
     "rhat_status": "ok",
     "rhat_text": null,
+    "rhat_withheld": null,
     "sd": 0.0154881,
     "sep": 0.0794985,
     "symbol": "\\gamma"
@@ -207,7 +209,8 @@
    "renewal_profile": [],
    "stats": []
   },
-  "run_id": "sir-17cae79a2db2~seed_1-dd8749a15555",
+  "rhat_withheld": [],
+  "run_id": "sir-e8584ea9c821~seed_1-34a0a89004db",
   "sampler_panels": [
    {
     "columns": [

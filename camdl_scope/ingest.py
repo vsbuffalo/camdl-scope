@@ -54,6 +54,7 @@ from .state import (
     ITER_COL,
     Backend,
     ChainBuffer,
+    RhatWithheld,
     ChainSummary,
     Finding,
     PriorFamily,
@@ -331,8 +332,10 @@ def read_chain_summary(seed_dir: Path) -> ChainSummary | None:
         }
         if isinstance(refused_raw, dict) else {}
     )
+    per_param = _report_per_param(seed_dir)
     return ChainSummary(
-        rhat_band=_read_rhat_bands(s, seed_dir),
+        rhat_band=_read_rhat_bands(s, per_param),
+        rhat_withheld=_read_rhat_withheld(per_param),
         # camdl's current summaries name the method, not a stage.
         stage=str(s.get("stage") or s.get("method") or ""),
         stats_vintage=vintage,
@@ -351,28 +354,51 @@ def read_chain_summary(seed_dir: Path) -> ChainSummary | None:
     )
 
 
-def _read_rhat_bands(summary: dict, seed_dir: Path) -> dict[str, str]:
-    """camdl's per-parameter R-hat verdict (camdl#1199): the summary's
-    ``rhat_band`` map, else ``method_result.diagnostics.per_param.<p>.rhat_band``
-    in the end-of-run report in ``events.jsonl``. Empty when camdl saved
-    neither (a leaf written before the field), or the report is unreadable."""
-    raw = summary.get("rhat_band")
-    if isinstance(raw, dict) and raw:
-        return {str(k): v for k, v in raw.items() if isinstance(v, str)}
+def _report_per_param(seed_dir: Path) -> dict:
+    """``method_result.diagnostics.per_param`` from the end-of-run report in
+    ``events.jsonl``: camdl's per-parameter convergence record. Empty when
+    there is no report yet or it is unreadable."""
     try:
         ev = read_events(seed_dir)
     except (ValueError, UnsupportedSchema):
         return {}
-    rep = ev.method_report if ev is not None else None
-    node: object = rep
+    node: object = ev.method_report if ev is not None else None
     for key in ("report", "method_result", "diagnostics", "per_param"):
         node = node.get(key) if isinstance(node, dict) else None
-    if not isinstance(node, dict):
-        return {}
+    return node if isinstance(node, dict) else {}
+
+
+def _read_rhat_bands(summary: dict, per_param: dict) -> dict[str, str]:
+    """camdl's per-parameter R-hat verdict (camdl#1199): the summary's
+    ``rhat_band`` map, else ``per_param.<p>.rhat_band`` in the end-of-run
+    report. Empty when camdl saved neither (a leaf written before the field)."""
+    raw = summary.get("rhat_band")
+    if isinstance(raw, dict) and raw:
+        return {str(k): v for k, v in raw.items() if isinstance(v, str)}
     return {
-        str(p): d["rhat_band"] for p, d in node.items()
+        str(p): d["rhat_band"] for p, d in per_param.items()
         if isinstance(d, dict) and isinstance(d.get("rhat_band"), str)
     }
+
+
+def _read_rhat_withheld(per_param: dict) -> dict[str, RhatWithheld]:
+    """camdl's refusals to grade a computed R-hat (``per_param.<p>.rhat_withheld``
+    in the end-of-run report). Only the report carries them: camdl leaves the
+    raw R-hat in the summary JSON and an empty ``rhat_not_reported`` there, so
+    without this the number reads as an ungraded measurement."""
+    out: dict[str, RhatWithheld] = {}
+    for p, d in per_param.items():
+        w = d.get("rhat_withheld") if isinstance(d, dict) else None
+        if not isinstance(w, dict) or not isinstance(w.get("refusal"), str):
+            continue
+        n = w.get("n_chains")
+        starts = w.get("starts")
+        out[str(p)] = RhatWithheld(
+            refusal=w["refusal"],
+            n_chains=n if isinstance(n, int) and not isinstance(n, bool) else None,
+            starts=starts if isinstance(starts, str) else None,
+        )
+    return out
 
 
 

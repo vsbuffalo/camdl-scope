@@ -110,15 +110,17 @@ def health() -> dict:
 
     Run discovery is best-effort: a malformed/absent store must never 500 the
     health probe, so discovery failures degrade to ``runs: 0`` rather than
-    propagating (the broad guard is deliberate and scoped to this probe)."""
+    propagating (the broad guard is deliberate and scoped to this probe).
+    The failure is reported as ``discovery_error``, since a count of 0 alone
+    reads as an empty store and hides why ``/api/runs`` fails."""
     store = current_store()
-    runs = 0
     try:
         from .. import ingest
 
         runs = len(ingest.discover_runs(store, include_warming=True))
-    except Exception:  # health must stay green regardless of store state
-        runs = 0
+    except Exception as e:  # health must stay green regardless of store state
+        return {"status": "ok", "store": str(store), "runs": 0,
+                "discovery_error": f"{type(e).__name__}: {e}"}
     return {"status": "ok", "store": str(store), "runs": runs}
 
 

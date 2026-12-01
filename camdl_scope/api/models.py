@@ -85,6 +85,9 @@ class ParamPosterior(BaseModel):
     #: where camdl flagged this parameter, else ``neutral`` (camdl raised
     #: nothing, which is not a certification).
     rhat_status: str = "neutral"
+    #: camdl's reason it computed this R̂ but does not read it as a verdict
+    #: (``point_start``, …); ``rhat`` then still holds the number.
+    rhat_withheld: str | None = None
     # True for a pooled objective (log_posterior / log_likelihood) appended after
     # the estimated params — a fit summary, not an estimand, with no prior/docs.
     is_objective: bool = False
@@ -956,6 +959,20 @@ class ParamDiagnostic(BaseModel):
     rhat_status: str = "neutral"
     #: camdl's reason this parameter has no R-hat (``non_finite_rhat``, …).
     rhat_refused: str | None = None
+    #: camdl's reason it computed this R̂ but does not read it as a verdict
+    #: (``point_start``, …); ``rhat`` then still holds the number.
+    rhat_withheld: str | None = None
+
+
+class RhatWithheldGroup(BaseModel):
+    """Parameters whose R̂ camdl withheld for one reason, with that reason's
+    details, so the page can explain it once rather than per cell."""
+
+    refusal: str
+    params: list[str]
+    n_chains: int | None = None
+    #: The start rule camdl names, e.g. ``from_params build/starts/x.toml``.
+    starts: str | None = None
 
 
 class ChainMixing(BaseModel):
@@ -1103,6 +1120,8 @@ class DiagnosticsResponse(BaseModel):
     # ``[]`` when camdl recorded that all moved, null when the leaf does not
     # record it (written before the field).
     frozen_chains: list[int] | None = None
+    #: camdl's refusals to grade a computed R̂, one group per reason.
+    rhat_withheld: list[RhatWithheldGroup] = []
     # camdl's per-chain log-likelihood comparison; null when the leaf does not
     # record one, ``chain_logliks_error`` when it does but this reader refused it.
     chain_logliks: ChainLoglikModel | None = None

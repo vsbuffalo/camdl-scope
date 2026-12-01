@@ -851,6 +851,11 @@ export interface components {
             dead_chain_ids: number[];
             /** Frozen Chains */
             frozen_chains?: number[] | null;
+            /**
+             * Rhat Withheld
+             * @default []
+             */
+            rhat_withheld: components["schemas"]["RhatWithheldGroup"][];
             chain_logliks?: components["schemas"]["ChainLoglikModel"] | null;
             /** Chain Logliks Error */
             chain_logliks_error?: string | null;
@@ -1409,6 +1414,8 @@ export interface components {
             rhat_status: string;
             /** Rhat Refused */
             rhat_refused?: string | null;
+            /** Rhat Withheld */
+            rhat_withheld?: string | null;
         };
         /**
          * ParamFamily
@@ -1487,6 +1494,8 @@ export interface components {
              * @default neutral
              */
             rhat_status: string;
+            /** Rhat Withheld */
+            rhat_withheld?: string | null;
             /**
              * Is Objective
              * @default false
@@ -2089,6 +2098,21 @@ export interface components {
             products: string;
             /** Rate */
             rate: string;
+        };
+        /**
+         * RhatWithheldGroup
+         * @description Parameters whose R̂ camdl withheld for one reason, with that reason's
+         *     details, so the page can explain it once rather than per cell.
+         */
+        RhatWithheldGroup: {
+            /** Refusal */
+            refusal: string;
+            /** Params */
+            params: string[];
+            /** N Chains */
+            n_chains?: number | null;
+            /** Starts */
+            starts?: string | null;
         };
         /**
          * RunDetail

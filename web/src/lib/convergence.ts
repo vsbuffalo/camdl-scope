@@ -44,3 +44,19 @@ export function statusChipClasses(s: string | null | undefined): string {
       return 'bg-sunken text-muted border-line'
   }
 }
+
+/** camdl's reasons for computing an R̂ but not reading it as a verdict
+ *  (`ConvergenceError`, saved as `rhat_withheld.refusal`), in words. A name
+ *  camdl adds later reads as itself with underscores spaced. */
+const WITHHELD: Record<string, string> = {
+  point_start: 'every chain started at one point',
+}
+
+export function withheldReason(refusal: string): string {
+  return WITHHELD[refusal] ?? refusal.replace(/_/g, ' ')
+}
+
+/** Tooltip for a withheld R̂ cell. */
+export function withheldTitle(refusal: string): string {
+  return `camdl withheld this R̂ as a verdict: ${withheldReason(refusal)}. The number is camdl's raw value, shown for reference.`
+}

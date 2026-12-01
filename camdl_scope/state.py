@@ -463,6 +463,18 @@ class FindingGroup:
 
 
 @dataclass(frozen=True)
+class RhatWithheld:
+    """camdl's refusal to read a computed R-hat as a convergence verdict
+    (``ConvergenceError``), e.g. ``point_start``: every chain began at one
+    point, so their agreement says nothing about mixing."""
+
+    refusal: str
+    n_chains: int | None = None
+    #: The start rule camdl names, e.g. ``from_params build/starts/x.toml``.
+    starts: str | None = None
+
+
+@dataclass(frozen=True)
 class ChainSummary:
     """camdl's authoritative per-stage diagnostics.
 
@@ -509,6 +521,10 @@ class ChainSummary:
     # band behind the mark ``fit summary`` prints. Empty on leaves written
     # before camdl saved it.
     rhat_band: dict[str, str] = field(default_factory=dict)
+    # Parameters whose R-hat camdl computed but declined to read as a verdict
+    # (the report's ``per_param.<p>.rhat_withheld``). The number stays in the
+    # summary JSON, so ``rhat`` still holds it; this says not to grade it.
+    rhat_withheld: dict[str, RhatWithheld] = field(default_factory=dict)
 
     @property
     def per_chain_acceptance(self) -> list[float] | None:

@@ -471,3 +471,29 @@ def test_a_band_in_the_method_report_colours_the_parameter(store):
     (seed / "events.jsonl").write_text("\n".join(out) + "\n")
     params = _client().get(f"/api/runs/{RUN_DIR}/diagnostics?warmup_pct=50").json()["params"]
     assert next(x for x in params if x["name"] == "beta")["rhat_status"] == "warn"
+
+
+def test_a_withheld_rhat_is_named_with_its_reason(store):
+    """camdl keeps a point-start fit's R̂ number in the summary and records
+    the refusal only in the report; the API carries both, so the number is
+    shown as withheld rather than as an ungraded measurement."""
+    seed = _seed(store)
+    withheld = {"n_chains": 2, "refusal": "point_start", "starts": "from_params s.toml"}
+    out = []
+    for ln in (seed / "events.jsonl").read_text().splitlines():
+        line = json.loads(ln)
+        ev = line["event"]
+        if ev.get("event") == "method_report":
+            rep = ev["report"].setdefault("method_result", {})
+            rep.setdefault("diagnostics", {}).setdefault("per_param", {})["beta"] = {
+                "rhat": "undefined", "rhat_band": "not_assessed", "rhat_withheld": withheld}
+        out.append(json.dumps(line))
+    (seed / "events.jsonl").write_text("\n".join(out) + "\n")
+    d = _client().get(f"/api/runs/{RUN_DIR}/diagnostics?warmup_pct=50").json()
+    assert d["rhat_withheld"] == [{"refusal": "point_start", "params": ["beta"],
+                                   "n_chains": 2, "starts": "from_params s.toml"}]
+    beta = next(x for x in d["params"] if x["name"] == "beta")
+    assert beta["rhat_withheld"] == "point_start" and beta["rhat"] is not None
+    assert all(x["rhat_withheld"] is None for x in d["params"] if x["name"] != "beta")
+    post = _client().get(f"/api/runs/{RUN_DIR}/posterior").json()["params"]
+    assert next(x for x in post if x["name"] == "beta")["rhat_withheld"] == "point_start"

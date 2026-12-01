@@ -2,7 +2,8 @@ import type { ParamPosterior } from '@/api/client'
 import { Description } from '@/components/Description'
 import { MarginalDensity } from '@/components/MarginalDensity'
 import { fmtEss, fmtRhat, fmtValue } from '@/lib/format'
-import { statusTextClass } from '@/lib/convergence'
+import { statusTextClass, withheldTitle } from '@/lib/convergence'
+import { Tex } from '@/components/Tex'
 
 const DENSITY_HEIGHT = 66
 
@@ -11,6 +12,7 @@ const DENSITY_HEIGHT = 66
  *  number is shown either way; no bar is applied to it here. */
 function rhatClass(param: ParamPosterior): string {
   if (param.rhat == null && param.rhat_text == null) return 'text-faint'
+  if (param.rhat_withheld) return 'text-faint'
   return statusTextClass(param.rhat_status)
 }
 
@@ -98,8 +100,12 @@ export function ForestRow({
             </div>
           </div>
           <div className="shrink-0 whitespace-nowrap text-right font-mono text-[11px] font-medium leading-tight tabular-nums sm:w-28">
-            <div className={rhatClass(param)}>
+            <div
+              className={rhatClass(param)}
+              title={param.rhat_withheld ? withheldTitle(param.rhat_withheld) : undefined}
+            >
               R&#x0302; {rhatText(param)}
+              {param.rhat_withheld && <sup>†</sup>}
             </div>
             <div className="text-faint">ESS {fmtEss(param.ess)}</div>
           </div>
