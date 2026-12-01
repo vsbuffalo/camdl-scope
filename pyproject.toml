@@ -1,6 +1,6 @@
 [project]
 name = "camdl-scope"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Browser-based results viewer and live diagnostics for camdl fits"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,12 @@ camdl-scope = "camdl_scope.cli:cli"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# The version is camdl_scope.__version__ with the commit as a local label
+# (0.1.0+g909850316), so builds of different commits are different packages to
+# uv and pip. See hatch_build.py.
+[tool.hatch.metadata.hooks.custom]
+path = "hatch_build.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["camdl_scope"]

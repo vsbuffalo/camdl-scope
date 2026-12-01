@@ -26,6 +26,7 @@ import subprocess
 from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
+from hatchling.metadata.plugin.interface import MetadataHookInterface
 
 #: Where the bundle lands inside the wheel, relative to the package root.
 PACKAGED_WEB = "camdl_scope/_web"
@@ -79,3 +80,65 @@ class WebBundleBuildHook(BuildHookInterface):
         install = ["ci"] if (web / "package-lock.json").is_file() else ["install"]
         subprocess.run([npm, *install], cwd=web, check=True)
         subprocess.run([npm, "run", "build"], cwd=web, check=True)
+
+
+class CommitVersionHook(MetadataHookInterface):
+    """The package version: ``camdl_scope.__version__`` with the commit as a
+    PEP 440 local label, ``0.1.0+g909850316``, and ``.dirty`` added when the
+    tree has uncommitted changes.
+
+    Every commit used to build as ``camdl_scope-0.1.0``, so ``uv tool run
+    --from <wheel>`` and pip took a new build for one already installed and
+    silently kept the old one. With the commit in the version they differ.
+
+    Without git (an sdist), the version recorded in the sdist's ``PKG-INFO``
+    is used, which carries the label of the commit it was made from; failing
+    that, the bare base version."""
+
+    PLUGIN_NAME = "camdl-scope-version"
+
+    def update(self, metadata: dict) -> None:
+        root = Path(self.root)
+        base = _base_version(root)
+        label = _commit_label(root)
+        if label is not None:
+            metadata["version"] = f"{base}+{label}"
+            return
+        metadata["version"] = _sdist_version(root) or base
+
+
+def _base_version(root: Path) -> str:
+    """``__version__`` from ``camdl_scope/__init__.py``, read as text so the
+    build does not import the package."""
+    for line in (root / "camdl_scope" / "__init__.py").read_text().splitlines():
+        if line.startswith("__version__"):
+            return line.split("=", 1)[1].strip().strip("\"'")
+    raise RuntimeError("camdl_scope/__init__.py has no __version__")
+
+
+def _commit_label(root: Path) -> str | None:
+    """``g<9 hex>`` for HEAD, plus ``.dirty`` for uncommitted changes to
+    tracked files; ``None`` when ``root`` is not a git checkout."""
+    def git(*args: str) -> str | None:
+        try:
+            out = subprocess.run(["git", "-C", str(root), *args],
+                                 capture_output=True, text=True, check=True)
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        return out.stdout.strip()
+
+    sha = git("rev-parse", "--short=9", "HEAD")
+    if not sha:
+        return None
+    dirty = git("status", "--porcelain", "--untracked-files=no")
+    return f"g{sha}" + (".dirty" if dirty else "")
+
+
+def _sdist_version(root: Path) -> str | None:
+    pkg_info = root / "PKG-INFO"
+    if not pkg_info.is_file():
+        return None
+    for line in pkg_info.read_text().splitlines():
+        if line.startswith("Version:"):
+            return line.split(":", 1)[1].strip()
+    return None
