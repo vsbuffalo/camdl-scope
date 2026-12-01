@@ -51,9 +51,9 @@
   "leaves": [
    {
     "is_open": false,
-    "leaf": "mh-4507cb1ff4e0/seed_1-7fb9d31908ce",
+    "leaf": "mh-4507cb1ff4e0/seed_1-b3772d85a475",
     "method": "mh",
-    "run_id": "7fb9d31908ced35074c889865d3c121ee7ea2d13dbc279ef8ef61e962818b783",
+    "run_id": "b3772d85a47531ff1e342812f3ce306a9dde0407c0b862b7cb57d0d5547f1234",
     "status": "completed",
     "verdict": {
      "band": "severe",
@@ -68,9 +68,9 @@
    },
    {
     "is_open": true,
-    "leaf": "mh-5c79cd68e578/seed_1-dd8749a15555",
+    "leaf": "mh-5c79cd68e578/seed_1-34a0a89004db",
     "method": "mh",
-    "run_id": "dd8749a155559c69a24ef6bc14f0dd61784002514d244355865185f0af1b8d1e",
+    "run_id": "34a0a89004dbb11167cd8badb7c027d5d6d733ae85561eb4806c7490add5826d",
     "status": "completed",
     "verdict": {
      "band": null,
@@ -87,18 +87,25 @@
   "max_iter": 15990,
   "model": "sir",
   "n_chains": 4,
-  "predict": "free_forward-26a98f9167ff",
+  "predict": "free_forward-7dabcb6896e7",
   "predicts": [
    {
     "default": true,
-    "key": "free_forward-26a98f9167ff",
+    "key": "free_forward-7dabcb6896e7",
     "options": {
      "allow_forcing_extrapolation": false,
      "by_chain": false,
      "disable": [],
      "enable": [],
-     "mode": "free_forward",
      "n_draws": 200,
+     "requests": [
+      {
+       "conditioning": "none",
+       "origins": "run_start",
+       "parameters": "reweight",
+       "targets": "data_rows"
+      }
+     ],
      "scenarios": [],
      "seed": 1,
      "stream": null,
@@ -107,7 +114,7 @@
    }
   ],
   "quantity_scenarios": [],
-  "run_id": "sir-17cae79a2db2~seed_1-dd8749a15555",
+  "run_id": "sir-e8584ea9c821~seed_1-34a0a89004db",
   "status": "done",
   "streams": [
    {

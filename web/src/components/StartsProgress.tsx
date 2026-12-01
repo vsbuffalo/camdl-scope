@@ -16,6 +16,62 @@ const MONO = 'var(--font-mono)'
 /** Gap ticks on the symmetric-log axis: 0, then one per decade below. */
 const GAP_TICKS = [0, -0.1, -1, -10, -100, -1000, -1e4, -1e5]
 
+/** Pixel extent of one end label in the 10px mono face. */
+const LABEL_CHAR_PX = 6.2
+/** A label sits this far above and to the right of its end's dot, clear of
+ *  the horizontal line into the dot and the vertical step below it. */
+const LABEL_RISE_PX = 8
+const LABEL_SHIFT_PX = 4
+/** Two ends closer than this vertically share a label row. */
+const LABEL_ROW_PX = 11
+
+/** An end in data units (`eval`, `gap`) and in pixels (`x`, `y`). */
+type End = { eval: number; gap: number; x: number; y: number; chain: string }
+/** A label above one end, in data units, and the pixel where its text ends. */
+type EndLabel = { eval: number; gap: number; text: string; rightPx: number }
+
+/**
+ * One label per group of search ends that would otherwise overprint. Each
+ * label is set just above and right of the leftmost end of its group, clear
+ * of the lines that end there. On one row, an end
+ * joins the group when it lies under the group's label so far, and the group
+ * is named once ("c1, c2, c5"), or counted ("6 searches") when the names
+ * would run past `maxChars`. Grouping is done in pixels, from the rendered
+ * plot's scales.
+ */
+function endLabels(ends: End[], maxChars: number): EndLabel[] {
+  const sorted = [...ends].sort((a, b) => a.y - b.y || a.x - b.x)
+  const rows: End[][] = []
+  for (const e of sorted) {
+    const row = rows.find((r) => Math.abs(r[0]!.y - e.y) < LABEL_ROW_PX)
+    if (row) row.push(e)
+    else rows.push([e])
+  }
+  const labels: EndLabel[] = []
+  for (const row of rows) {
+    row.sort((a, b) => a.x - b.x)
+    let group = [row[0]!]
+    const text = () => {
+      const names = group.map((g) => g.chain).join(', ')
+      return names.length <= maxChars ? names : `${group.length} searches`
+    }
+    const rightPx = () => group[0]!.x + LABEL_SHIFT_PX + text().length * LABEL_CHAR_PX
+    const flush = () => {
+      const first = group[0]!
+      labels.push({ eval: first.eval, gap: first.gap, text: text(), rightPx: rightPx() })
+    }
+    for (const e of row.slice(1)) {
+      if (e.x <= rightPx() + LABEL_CHAR_PX) group.push(e)
+      else {
+        flush()
+        group = [e]
+      }
+    }
+    flush()
+  }
+  return labels
+}
+
 /**
  * How each optimiser search climbs: its best log-likelihood so far against its
  * evaluation count, from camdl's live `opt_trace.tsv`. The y axis is the gap to
@@ -82,15 +138,15 @@ export function StartsProgress({
       (d.gap < 0 ? ` (${fmtValue(-d.gap)} below the top)` : ' (the top)')
     const minGap = Math.min(...finite.flatMap((s) => lineOf(s).map((p) => p.gap)))
 
-    const node = Plot.plot({
+    const options = (labelMarks: Plot.Markish[], marginRight: number): Plot.PlotOptions => ({
       width,
       height: 240,
       marginLeft: 52,
-      marginRight: 30,
-      marginTop: 10,
+      marginRight,
+      marginTop: 10 + LABEL_RISE_PX,
       marginBottom: 34,
       style: { background: 'transparent', color: AXIS, fontSize: '10px', fontFamily: MONO },
-      x: { label: 'evaluations →', labelAnchor: 'center', tickSize: 3, ticks: 6 },
+      x: { label: 'evaluations →', labelAnchor: 'center', tickSize: 3, ticks: Math.max(2, Math.floor(width / 120)) },
       y: {
         type: 'symlog',
         constant: 0.1,
@@ -127,17 +183,38 @@ export function StartsProgress({
           strokeWidth: 1.5,
           title: tip,
         }),
-        Plot.text(ends, {
-          x: 'eval',
-          y: 'gap',
-          text: 'chain',
-          dx: 6,
-          textAnchor: 'start',
-          fill: AXIS,
-        }),
+        ...labelMarks,
         Plot.frame({ stroke: FRAME, strokeWidth: 0.5 }),
       ],
     })
+    // The labels are grouped in pixels, so the plot is drawn without them to
+    // read its scales; the right margin is then widened to fit the labels and
+    // the grouping redone at the new scale before the labelled plot.
+    // Labels may take at most a quarter of the plot's width.
+    const labelChars = Math.floor((width * 0.25) / LABEL_CHAR_PX)
+    const group = (marginRight: number) => {
+      const bare = Plot.plot(options([], marginRight))
+      const sx = bare.scale('x')!
+      const sy = bare.scale('y')!
+      return endLabels(
+        ends.map((e) => ({
+          eval: e.eval, gap: e.gap, chain: e.chain,
+          x: sx.apply(e.eval) as number, y: sy.apply(e.gap) as number,
+        })),
+        labelChars,
+      )
+    }
+    // A label that runs past the plot's right edge widens the right margin.
+    const marginFor = (labels: EndLabel[], marginRight: number) =>
+      Math.max(30, marginRight + Math.max(...labels.map((l) => l.rightPx)) - (width - marginRight) + 4)
+    const margin = marginFor(group(30), 30)
+    const labels = group(margin)
+    const node = Plot.plot(
+      options(
+        [Plot.text(labels, { x: 'eval', y: 'gap', text: 'text', textAnchor: 'start', dx: LABEL_SHIFT_PX, dy: -LABEL_RISE_PX, fill: AXIS })],
+        Math.max(margin, marginFor(labels, margin)),
+      ),
+    )
     el.replaceChildren(node)
     return () => {
       node.remove()

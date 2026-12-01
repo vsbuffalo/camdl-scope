@@ -1,35 +1,8 @@
-import { Fragment, useMemo, type ReactNode } from 'react'
-import katex from 'katex'
-import 'katex/dist/katex.min.css'
+import { Fragment, type ReactNode } from 'react'
 import type { ModelRender } from '@/api/client'
 import { Description } from '@/components/Description'
 import { Card } from '@/components/ui/card'
-import { normalizeTex } from '@/lib/tex'
-
-/**
- * Render one KaTeX-safe string. `throwOnError: false` renders a malformed
- * expression inline (in red) rather than crashing the whole view — the strings
- * come from an upstream contract, so a bad leaf shouldn't take down the page.
- * `display` switches to block (centred) math.
- */
-function Tex({ tex, display = false }: { tex: string; display?: boolean }) {
-  const html = useMemo(
-    () =>
-      katex.renderToString(normalizeTex(tex), {
-        throwOnError: false,
-        displayMode: display,
-        output: 'html',
-      }),
-    [tex, display],
-  )
-  return (
-    <span
-      className={display ? 'block' : 'inline-block'}
-      // KaTeX output is sanitized markup for a trusted, model-derived string.
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  )
-}
+import { Tex } from '@/components/Tex'
 
 /** A labelled section within the model card. */
 function Section({ label, children }: { label: string; children: ReactNode }) {

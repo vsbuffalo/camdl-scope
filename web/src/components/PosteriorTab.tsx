@@ -10,6 +10,7 @@ import { ScalarBand } from '@/components/QuantitiesTab'
 import { dayToDate } from '@/lib/calendar'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { Tex } from '@/components/Tex'
 
 
 /**
@@ -63,7 +64,7 @@ function QuantityScalarSection({ runId }: { runId: string }) {
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="flex min-w-0 items-baseline gap-1.5">
                   <span className="shrink-0 font-mono text-[12px] font-semibold text-ink">
-                    {info?.symbol ?? r.name}
+                    {info?.symbol ? <Tex tex={info.symbol} /> : r.name}
                   </span>
                   {stratum && (
                     <span className="shrink-0 font-mono text-[10px] text-faint">

@@ -101,6 +101,7 @@ FITS: tuple[Fit, ...] = (
     Fit("opt_bobyqa", "optimizer", "the same problem under nl-bobyqa"),
     Fit("opt_ridge", "optimizer", "starts agree in log-likelihood but spread along the beta/N0 ridge"),
     Fit("opt_capped", "optimizer", "every start stops at a 120-evaluation budget, scattered"),
+    Fit("opt_many", "optimizer", "twelve parameters with long names and bounds over several decades"),
     Fit("opt_running", "optimizer", "derived: 2 of 6 starts finished, live heartbeat", (2, "fresh"), seed=2),
     Fit("opt_stalled", "optimizer", "derived: 3 of 6 starts finished, heartbeat stopped", (3, "stale"), seed=3),
     Fit("mh_converged", "mcmc", "four MH chains, camdl's verdict converged"),

@@ -6,6 +6,7 @@ import { fmtTick } from '@/lib/format'
 import { chainColor } from '@/lib/colors'
 import { cn } from '@/lib/utils'
 import { ink, token } from '@/lib/theme'
+import { texToText } from '@/lib/tex'
 
 // Cell sizing: square cells clamp between these so few params fill the width
 // while many params shrink toward MIN and the grid scrolls.
@@ -594,11 +595,16 @@ export function PairPlot({
     // (θ, path) density, not a likelihood; its row label says so, not only its
     // tooltip (camdl-scope#8).
     const completeData = (draws.objectives ?? []).includes('obs_ll')
+    // The matrix draws labels as SVG text and tooltips, where KaTeX cannot go,
+    // so a TeX symbol is shown as plain text (β for \beta).
+    const symbolOf = (name: string) => {
+      const tex = byName.get(name)?.symbol
+      if (tex) return texToText(tex)
+      return name === 'log_posterior' && completeData ? 'complete-data lp' : name
+    }
     return params.map((name) => ({
       name,
-      symbol:
-        byName.get(name)?.symbol ??
-        (name === 'log_posterior' && completeData ? 'complete-data lp' : name),
+      symbol: symbolOf(name),
       median: byName.get(name)?.q50 ?? null,
       description: byName.get(name)?.description ?? OBJECTIVE_DOCS[name] ?? null,
       reference: byName.get(name)?.reference ?? null,

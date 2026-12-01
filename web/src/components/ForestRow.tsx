@@ -45,7 +45,7 @@ export function ForestRow({
           the reasoning it exists to carry. */}
       <div className="flex min-w-0 items-baseline gap-2">
         <span className="shrink-0 text-base font-semibold leading-none text-ink">
-          {param.symbol ?? param.name}
+          {param.symbol ? <Tex tex={param.symbol} /> : param.name}
         </span>
         {hasSymbol && (
           <span className="shrink-0 font-mono text-[11px] font-medium text-faint">

@@ -16,6 +16,7 @@ import { loadJson, saveJson } from '@/lib/persist'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
 import { ink, token } from '@/lib/theme'
+import { Tex } from '@/components/Tex'
 
 // Contraction below this means the data barely moved the parameter: the
 // posterior is close to the prior restated, so any "estimate" is mostly an
@@ -361,7 +362,7 @@ export function PriorTab({
                       <tr key={r.param} className="border-t border-hairline">
                         <td className="px-2 py-1.5 text-left">
                           <span className="font-medium text-ink">
-                            {r.symbol ?? r.param}
+                            {r.symbol ? <Tex tex={r.symbol} /> : r.param}
                           </span>
                           {r.symbol && r.symbol !== r.param && (
                             <span className="ml-1.5 text-[10px] text-faint">

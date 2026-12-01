@@ -178,9 +178,8 @@ export interface paths {
         /**
          * Get Model Render
          * @description The run's structured model math (``model.render.json``) for the rendered
-         *     model view — parameters, definitions, reactions, and ODEs as KaTeX-safe
-         *     strings. 404 when the run predates the artifact (the Source tab then shows
-         *     only the raw source).
+         *     model view: parameters, definitions, reactions and ODEs as KaTeX strings.
+         *     404 when its model has none (the Source tab then shows the raw source).
          */
         get: operations["get_model_render_api_runs__run_id__model_render_get"];
         put?: never;
@@ -201,9 +200,8 @@ export interface paths {
         /**
          * Get Model Graph
          * @description The run's compartmental flow graph (``model.graph.json``) for the Model
-         *     tab's diagram — base compartments, plates, transition edges (KaTeX rates),
-         *     and mean-field couplings. 404 when the run predates the artifact (the Model
-         *     tab then shows only the equations / raw source).
+         *     tab's diagram: base compartments, plates, transition edges (KaTeX rates) and
+         *     mean-field couplings. 404 when its model has none.
          */
         get: operations["get_model_graph_api_runs__run_id__model_graph_get"];
         put?: never;

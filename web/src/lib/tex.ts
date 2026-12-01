@@ -49,3 +49,28 @@ export function estimateTexWidth(tex: string, fontPx: number): number {
   // ~0.55 em per glyph for the mixed italic/roman math faces KaTeX uses.
   return visible.length * fontPx * 0.55
 }
+
+const GREEK: Record<string, string> = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ',
+  tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+}
+
+/**
+ * A TeX symbol as plain text, for places KaTeX's HTML cannot go: SVG text
+ * drawn by Observable Plot, and `title` tooltips. Greek-letter commands become
+ * their Unicode letters, `\mathrm{x}`-style wrappers and braces are dropped,
+ * and subscripts and superscripts keep their `_` / `^`: `\beta_{0}` reads
+ * `β_0`. Any other command is left as written.
+ */
+export function texToText(tex: string): string {
+  if (!tex) return tex
+  return tex
+    .replace(/\\(?:mathrm|mathit|mathbf|text|operatorname)\{([^{}]*)\}/g, '$1')
+    .replace(/\\([A-Za-z]+)/g, (m, name: string) => GREEK[name] ?? m)
+    .replace(/\\[,;!]/g, '')
+    .replace(/[{}]/g, '')
+}

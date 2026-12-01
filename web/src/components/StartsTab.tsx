@@ -327,10 +327,15 @@ function StartStrip({
     const el = ref.current
     if (!el || width <= 0) return
     const pts = starts.map((r) => ({ loglik: r.loglik, best: r.loglik === best }))
+    // Starts that all ended at one height would give a zero-width axis; widen
+    // it by half a unit each side so the one value is a labelled tick.
+    const lo = Math.min(...pts.map((d) => d.loglik))
+    const hi = Math.max(...pts.map((d) => d.loglik))
+    const pad = hi > lo ? (hi - lo) * 0.04 : 0.5
     const node = Plot.plot({
       width,
-      height: 78,
-      marginTop: 6,
+      height: 56,
+      marginTop: 8,
       marginBottom: 30,
       marginLeft: 10,
       marginRight: 10,
@@ -341,19 +346,25 @@ function StartStrip({
         ticks: 5,
         tickSize: 3,
         tickFormat: (d: number) => fmtValue(d),
+        domain: [lo - pad, hi + pad],
       },
       y: { axis: null, domain: [-1, 1] },
       marks: [
-        Plot.ruleY([0], { stroke: token('line'), strokeWidth: 0.5 }),
-        Plot.dot(pts, {
-          x: 'loglik',
-          y: () => 0,
-          r: (d: { best: boolean }) => (d.best ? 5 : 3.5),
-          fill: (d: { best: boolean }) => (d.best ? BEST : DOT),
-          fillOpacity: 0.85,
-          stroke: token('surface'),
-          strokeWidth: 0.75,
-        }),
+        // The axis baseline, so the ticks hang from a line.
+        Plot.ruleY([-1], { stroke: token('line'), strokeWidth: 0.75 }),
+        // The best start is its own mark, after the rest: a radius channel
+        // would make Plot draw the larger dot first, under the others.
+        ...[pts.filter((d) => !d.best), pts.filter((d) => d.best)].map((group, i) =>
+          Plot.dot(group, {
+            x: 'loglik',
+            y: () => 0,
+            r: i === 1 ? 5 : 3.5,
+            fill: i === 1 ? BEST : DOT,
+            fillOpacity: 0.85,
+            stroke: token('surface'),
+            strokeWidth: 0.75,
+          }),
+        ),
       ],
     })
     el.replaceChildren(node)

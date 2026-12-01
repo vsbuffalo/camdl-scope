@@ -15,6 +15,8 @@ review what changed, then ``make scenario-snapshots`` and commit the diff.
 from __future__ import annotations
 
 import json
+import re
+import tomllib
 import subprocess
 
 import pytest
@@ -62,8 +64,19 @@ def test_every_completed_fit_finds_its_model_math_and_graph_through_camdl(client
     finished = {c: f["run_id"] for c, f in fits.items() if not f["derived"] and f["kind"] != "score"}
     assert finished
     for config, run_id in finished.items():
+        states = _compartments(config)
         detail = client.get(f"/api/runs/{run_id}").json()
         assert detail["has_model_render"] and detail["has_model_graph"], config
-        assert client.get(f"/api/runs/{run_id}/model-render").json()["states"] == ["S", "I", "R"], config
+        assert client.get(f"/api/runs/{run_id}/model-render").json()["states"] == states, config
         graph = client.get(f"/api/runs/{run_id}/model-graph").json()
-        assert {n["id"] for n in graph["nodes"]} == {"S", "I", "R"}, config
+        assert {n["id"] for n in graph["nodes"]} == set(states), config
+
+
+def _compartments(config: str) -> list[str]:
+    """The compartments the model a scenario fit config names declares, read
+    off the model file's ``compartments { ... }`` line."""
+    fit = tomllib.loads((scenarios.INPUTS / f"{config}.toml").read_text())
+    model = (scenarios.INPUTS / fit["model"]["camdl"]).read_text()
+    found = re.search(r"^compartments \{([^}]*)\}", model, re.M)
+    assert found, config
+    return [c.strip() for c in found.group(1).split(",")]

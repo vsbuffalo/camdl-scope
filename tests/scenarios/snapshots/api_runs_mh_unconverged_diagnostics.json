@@ -13,7 +13,7 @@
      "chain": 0,
      "cutoff": null,
      "diff": null,
-     "ess": "3.08",
+     "ess": "3.43",
      "flagged": null,
      "mean": "-49.74",
      "reason": "too_few_effective_draws",
@@ -25,7 +25,7 @@
      "chain": 1,
      "cutoff": null,
      "diff": null,
-     "ess": "4.51",
+     "ess": "4.99",
      "flagged": null,
      "mean": "-51.47",
      "reason": "too_few_effective_draws",
@@ -37,7 +37,7 @@
      "chain": 2,
      "cutoff": null,
      "diff": null,
-     "ess": "3.67",
+     "ess": "4.15",
      "flagged": null,
      "mean": "-48.42",
      "reason": "too_few_effective_draws",
@@ -49,7 +49,7 @@
      "chain": 3,
      "cutoff": null,
      "diff": null,
-     "ess": "4.03",
+     "ess": "4.46",
      "flagged": null,
      "mean": "-155.00",
      "reason": "too_few_effective_draws",
@@ -104,9 +104,9 @@
   "leaves": [
    {
     "is_open": true,
-    "leaf": "mh-4507cb1ff4e0/seed_1-7fb9d31908ce",
+    "leaf": "mh-4507cb1ff4e0/seed_1-b3772d85a475",
     "method": "mh",
-    "run_id": "7fb9d31908ced35074c889865d3c121ee7ea2d13dbc279ef8ef61e962818b783",
+    "run_id": "b3772d85a47531ff1e342812f3ce306a9dde0407c0b862b7cb57d0d5547f1234",
     "status": "completed",
     "verdict": {
      "band": "severe",
@@ -121,9 +121,9 @@
    },
    {
     "is_open": false,
-    "leaf": "mh-5c79cd68e578/seed_1-dd8749a15555",
+    "leaf": "mh-5c79cd68e578/seed_1-34a0a89004db",
     "method": "mh",
-    "run_id": "dd8749a155559c69a24ef6bc14f0dd61784002514d244355865185f0af1b8d1e",
+    "run_id": "34a0a89004dbb11167cd8badb7c027d5d6d733ae85561eb4806c7490add5826d",
     "status": "completed",
     "verdict": {
      "band": null,
@@ -167,10 +167,10 @@
    {
     "ess_bulk": 8.08136,
     "ess_per_chain": [
-     6.95079,
-     6.14204,
-     4.09906,
-     6.06611
+     7.28618,
+     6.51431,
+     4.43363,
+     7.04342
     ],
     "ess_tail": 15.7205,
     "ess_text": null,
@@ -188,10 +188,10 @@
    {
     "ess_bulk": 7.64782,
     "ess_per_chain": [
-     5.40594,
-     5.81119,
-     3.74362,
-     4.76586
+     6.08314,
+     5.85821,
+     4.05672,
+     5.42652
     ],
     "ess_tail": 10.8827,
     "ess_text": null,

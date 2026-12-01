@@ -1,0 +1,32 @@
+# Eight nl-sbplx starts on twelve parameters: the multi-start views lay out
+# many parameters with long names and bounds spanning several decades. Every
+# start stops at max_evals, so the starts spread across each axis.
+[model]
+camdl = "seir_many.camdl"
+
+[data.observations]
+cases = "cases.tsv"
+
+[estimate]
+beta = {}
+relative_infectiousness_late = {}
+sigma = {}
+gamma_early = {}
+gamma_late = {}
+waning_rate = {}
+importation_rate = {}
+reporting_fraction = {}
+N0 = {}
+k = {}
+late_contact_multiplier = {}
+latent_death_rate = {}
+
+[fixed]
+
+[method]
+algorithm = "nl-sbplx"
+backend = "ode"
+chains = 8
+starts = "lhs"
+tolerance = 1e-6
+max_evals = 3000

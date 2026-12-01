@@ -1386,12 +1386,12 @@ def get_predictive(
     rhat_max: float | None = None
     ess_min: float | None = None
     n_draws: int | None = None
-    # The prediction's mode (free_forward, one_step). camdl.predictive/v5 names
-    # the column ``mode`` and gives ``horizon`` an integer meaning; v4 calls the
-    # mode ``horizon``.
-    mode_col = "mode" if "mode" in ps.table.columns else "horizon"
+    # The wire's ``horizon`` is the request that made the row (free_forward,
+    # one_step, forecast), from its ``condition`` cell and the prediction's kind.
+    requests = predictive.requests_of(pdir.name)
     for r in ps.table.to_dicts():
-        h, t = str(r.get(mode_col) or ""), str(r.get("treatment") or "")
+        h = predictive.row_request(str(r.get("condition") or ""), requests)
+        t = str(r.get("treatment") or "")
         sc = str(r.get("scenario") or "as_fitted")
         horizons.add(h)
         treatments.add(t)

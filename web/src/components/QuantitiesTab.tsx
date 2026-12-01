@@ -22,6 +22,8 @@ import { loadJson, saveJson } from '@/lib/persist'
 import { buildScenarioColors, referenceScenario, SCENARIO_REFERENCE } from '@/lib/scenario'
 import { cn } from '@/lib/utils'
 import { token } from '@/lib/theme'
+import { texToText } from '@/lib/tex'
+import { Tex } from '@/components/Tex'
 
 const AXIS = token('muted')
 const PANEL_HEIGHT = 190
@@ -292,7 +294,7 @@ function SeriesQuantity({
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 px-3 py-2">
         <span className="text-sm font-semibold text-ink">
-          {q.symbol ?? q.name}
+          {q.symbol ? <Tex tex={q.symbol} /> : q.name}
         </span>
         {hasSymbol && (
           <span className="font-mono text-[11px] font-medium text-faint">
@@ -391,7 +393,7 @@ function SeriesQuantity({
             <ByIndexPlot
               profile={byIndex}
               xLabel={activeByX ?? ''}
-              yLabel={`mean ${q.symbol ?? q.name}`}
+              yLabel={`mean ${q.symbol ? texToText(q.symbol) : q.name}`}
             />
           </>
         ) : (
@@ -563,7 +565,7 @@ function ScalarTable({
                             <>
                               <div className="flex items-baseline gap-1.5">
                                 <span className="font-semibold text-ink">
-                                  {info?.symbol ?? name}
+                                  {info?.symbol ? <Tex tex={info.symbol} /> : name}
                                 </span>
                                 {hasSymbol && (
                                   <span className="font-mono text-[10px] text-faint">

@@ -11,6 +11,18 @@ const AXIS = token('muted')
 const RULE = token('line-strong')
 const MONO = 'var(--font-mono)'
 
+/** Pixel width of one character in the plot's 10px mono face. */
+const CHAR_PX = 6.2
+/** Axes are never closer than the widest bound label plus this gap. */
+const AXIS_GAP_PX = 10
+/** Longer parameter names are cut, with the whole name in the tooltip. */
+const NAME_MAX_CHARS = 24
+/** A name too wide to sit flat over its axis is set at this angle. */
+const NAME_ANGLE_DEG = 40
+/** The point scale's outer padding, in axis steps. */
+const PAD_STEPS = 0.3
+const PLOT_H = 240
+
 /**
  * Where each start's optimum sits, parameter by parameter: one vertical axis
  * per parameter running from its lower bound (bottom) to its upper bound (top),
@@ -34,10 +46,13 @@ export function StartsParallel({
   params: MleParam[]
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  // The card's width, measured on the scrolling box: the plot inside it can
+  // be wider when many parameters need the room.
+  const measure = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
 
   useEffect(() => {
-    const el = ref.current
+    const el = measure.current
     if (!el) return
     setWidth(Math.round(el.getBoundingClientRect().width))
     const ro = new ResizeObserver((entries) => {
@@ -99,15 +114,40 @@ export function StartsParallel({
       ]
     })
 
+    // Layout. Each axis carries its bounds centred above and below it, so axes
+    // are spaced at least the widest bound apart; when that needs more room
+    // than the card, the plot is wider than the card and scrolls. A name that
+    // does not fit flat over its axis is angled, and the top and right margins
+    // grow to hold the longest one.
+    const shown = (name: string) =>
+      name.length > NAME_MAX_CHARS ? `${name.slice(0, NAME_MAX_CHARS - 1)}…` : name
+    const nameW = Math.max(...names.map((n) => shown(n).length)) * CHAR_PX
+    const boundW = Math.max(...ends.map((e) => e.label.length)) * CHAR_PX
+    const steps = Math.max(1, names.length - 1 + 2 * PAD_STEPS)
+    const marginLeft = Math.max(28, boundW / 2 + 4)
+    const flatRight = Math.max(28, boundW / 2 + 4)
+    const minStep = boundW + AXIS_GAP_PX
+    const fitWidth = (marginRight: number) =>
+      Math.max(width, Math.ceil(marginLeft + marginRight + minStep * steps))
+    const flatWidth = fitWidth(flatRight)
+    const flat = nameW + AXIS_GAP_PX <= (flatWidth - marginLeft - flatRight) / steps
+    const angle = (NAME_ANGLE_DEG * Math.PI) / 180
+    const marginRight = flat ? flatRight : Math.max(flatRight, nameW * Math.cos(angle) + 4)
+    const plotWidth = flat ? flatWidth : fitWidth(marginRight)
+    const BOUND_ROW = 14
+    const marginTop = BOUND_ROW + 4 + (flat ? 14 : nameW * Math.sin(angle) + 10)
+
     const node = Plot.plot({
-      width,
-      height: 240,
-      marginTop: 22,
-      marginBottom: 22,
-      marginLeft: 28,
-      marginRight: 28,
-      style: { background: 'transparent', color: AXIS, fontSize: '10px', fontFamily: MONO },
-      x: { type: 'point', domain: names, axis: 'top', label: null, tickSize: 0, padding: 0.3 },
+      width: plotWidth,
+      height: PLOT_H + marginTop - 22,
+      marginTop,
+      marginBottom: 8 + BOUND_ROW,
+      marginLeft,
+      marginRight,
+      // maxWidth: Plot's default (100%) would shrink a plot wider than the
+      // card, text and all, where it should scroll.
+      style: { background: 'transparent', color: AXIS, fontSize: '10px', fontFamily: MONO, maxWidth: 'none' },
+      x: { type: 'point', domain: names, axis: null, padding: PAD_STEPS },
       y: { domain: [0, 1], axis: null },
       opacity: { type: 'identity' },
       marks: [
@@ -130,13 +170,23 @@ export function StartsParallel({
         }),
         Plot.line(bestRows, { x: 'param', y: 'y', stroke: BEST, strokeWidth: 2 }),
         Plot.dot(bestRows, { x: 'param', y: 'y', r: 3.5, fill: BEST, title: tip }),
-        Plot.text(ends, {
-          x: 'param',
-          y: 'y',
-          text: 'label',
-          dx: 8,
-          textAnchor: 'start',
-          fill: AXIS,
+        // Bounds: the upper above its axis, the lower below.
+        ...([[1, -4, 'bottom'], [0, 4, 'top']] as const).map(([end, dy, lineAnchor]) =>
+          Plot.text(
+            ends.filter((e) => e.y === end),
+            { x: 'param', y: 'y', text: 'label', dy, lineAnchor, textAnchor: 'middle', fill: AXIS },
+          ),
+        ),
+        Plot.text(names, {
+          x: (n: string) => n,
+          frameAnchor: 'top',
+          dy: -(BOUND_ROW + 4),
+          lineAnchor: 'bottom',
+          text: shown,
+          title: (n: string) => n,
+          textAnchor: flat ? 'middle' : 'start',
+          rotate: flat ? 0 : -NAME_ANGLE_DEG,
+          fill: token('ink-dim'),
         }),
       ],
     })
@@ -148,7 +198,12 @@ export function StartsParallel({
 
   return (
     <div className="group/fig relative">
-      <div ref={ref} className="w-full min-w-0" role="img" aria-label="each start's optimum per parameter" />
+      <div
+        ref={measure}
+        className="w-full min-w-0 overflow-x-auto"
+      >
+        <div ref={ref} role="img" aria-label="each start's optimum per parameter" />
+      </div>
       <PlotDownloadButton targetRef={ref} name="starts-parameters" />
     </div>
   )

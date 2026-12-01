@@ -107,6 +107,22 @@ def _method_variant(algorithm: str) -> str:
     return "".join(part.capitalize() for part in algorithm.split("-"))
 
 
+#: The ``requests`` camdl records in a prediction's options, by the kind its
+#: folder is named for (camdl run spec §2.2.2).
+_FREE_FORWARD = {"conditioning": "none", "origins": "run_start",
+                 "parameters": "reweight", "targets": "data_rows"}
+_ONE_STEP = {"conditioning": "filter", "origins": "previous_observation",
+             "parameters": "reweight", "targets": "data_rows"}
+_FORECAST = {"conditioning": "filter", "origins": {"single": "training_end"},
+             "parameters": "reweight", "targets": {"declared": {"reach": 30.0}}}
+PREDICTION_REQUESTS = {
+    "all": [_FREE_FORWARD, _ONE_STEP],
+    "free_forward": [_FREE_FORWARD],
+    "one_step": [_ONE_STEP],
+    "forecast": [_FORECAST],
+}
+
+
 @dataclass
 class StoreKit:
     root: Path
@@ -300,16 +316,18 @@ class StoreKit:
         _write_json(leaf / "run.json", rec)
 
     def prediction(
-        self, leaf: Path, mode: str = "free_forward", *, options: dict | None = None,
+        self, leaf: Path, requests: str = "free_forward", *, options: dict | None = None,
         name: str | None = None,
     ) -> Path:
-        """A completed prediction inside fit run ``leaf``; the caller writes its
-        tables (``predictive/``, ``observed/``, ``quantities-model/``)."""
+        """A completed prediction inside fit run ``leaf``, its folder named by
+        ``requests`` (``all``, ``free_forward``, ``one_step``, ``forecast``) as
+        camdl names it; the caller writes its tables (``predictive/``,
+        ``observed/``, ``quantities-model/``)."""
         run_id = json.loads((leaf / "identity.json").read_text())["run_id"]
-        folder = leaf / "predict" / (name or f"{mode}-{self._hex + 1:012x}")
-        self._result(folder, "prediction", {"options": {"mode": mode}}, parent=("fit_run", run_id))
-        _write_json(folder / "predictive.json", {"schema": "camdl.predictive/v4",
-                                                 "options": {"mode": mode, **(options or {})}})
+        folder = leaf / "predict" / (name or f"{requests}-{self._hex + 1:012x}")
+        recorded = {"requests": PREDICTION_REQUESTS[requests], **(options or {})}
+        self._result(folder, "prediction", {"options": recorded}, parent=("fit_run", run_id))
+        _write_json(folder / "predictive.json", {"schema": "camdl.predictive/v13", "options": recorded})
         return folder
 
     def profile(

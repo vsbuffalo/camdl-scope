@@ -4,10 +4,11 @@ A fit run has these once ``camdl predict <run>`` has been run against it; a live
 or never-predicted run has none and every reader here returns ``None`` / ``[]``.
 
 Each prediction is a result of its own, stored inside the run whose draws it
-used and named by its mode (camdl run-store proposal, "Predictions and a
-score")::
+used and named by its requests (camdl run spec §2.2.2): ``all`` for
+free-forward and one-step together, else ``free_forward``, ``one_step`` or
+``forecast``::
 
-    <fit run>/predict/<mode>-<12 hex>/
+    <fit run>/predict/<requests>-<12 hex>/
         identity.json  run.json                     # its records
         predictive/<stream>.tsv   predictive.json   # quantile ribbons
         observed/<stream>.tsv     observed.json     # the observed series
@@ -19,11 +20,13 @@ such directory.
 Column layout (read straight off camdl's renderer):
 
 * ``predictive/<stream>.tsv`` —
-  ``scenario | time | <index dims…> | horizon | treatment | fit_rhat_max | fit_ess_min | n_draws |
+  ``scenario | sweep:<param>… | time | <index dims…> | condition | origin | lead |
+  treatment | role | quantity | fit_rhat_max | fit_ess_min | … | n_draws | … |
   q05 | q25 | q50 | q75 | q95``. The ``<index dims…>`` columns are the stream's
-  stratifying dimensions (none for a single national series). In
-  ``camdl.predictive/v4`` the ``horizon`` column holds the mode
-  (``free_forward``, ``one_step``); v5 renames it ``mode``.
+  stratifying dimensions (none for a single national series). ``condition``
+  names the request that made the row: ``none`` (free-forward) or ``filter``
+  (one-step, or a forecast's rows in a ``forecast`` prediction); see
+  :func:`row_request`.
 * ``observed/<stream>.tsv`` — ``time | <index dims…> | value``; the value is an
   empty cell where the observed series has a hole.
 
@@ -49,9 +52,29 @@ OBSERVED_DIR = "observed"
 # Sidecars that carry the stream time calendar (origin epoch + unit), in order of
 # preference — both should agree; predictive is the one the ribbons come from.
 _CALENDAR_SIDECARS = ("predictive.json", "observed.json")
-#: The order predictions of one run are listed in, by mode; the first is the
-#: one shown unless another is asked for.
-_MODE_ORDER = ("free_forward", "one_step", "forecast")
+#: The order predictions of one run are listed in, by the requests their folder
+#: is named for; the first is the one shown unless another is asked for.
+_REQUESTS_ORDER = ("all", "free_forward", "one_step", "forecast")
+
+#: A predictive row's request, by its ``condition`` cell, outside a forecast.
+_REQUEST_OF_CONDITION = {"none": "free_forward", "filter": "one_step"}
+
+
+def requests_of(key: str) -> str:
+    """The requests a prediction's folder is named for: ``all`` of
+    ``all-3c1b6a9289ed``."""
+    return key.rsplit("-", 1)[0]
+
+
+def row_request(condition: str, requests: str) -> str:
+    """The request that made one predictive row: ``free_forward``,
+    ``one_step`` or ``forecast``. A forecast is computed alone, so every row of
+    a ``forecast`` prediction is one, though its ``condition`` is ``filter``.
+    A ``condition`` camdl has not documented is returned as it is, so it shows
+    under its own name rather than as another request."""
+    if requests == "forecast":
+        return "forecast"
+    return _REQUEST_OF_CONDITION.get(condition, condition)
 
 
 @dataclass(frozen=True)
@@ -80,16 +103,16 @@ def _read_options(d: Path) -> dict:
 
 
 def predict_dirs(leaf: Path) -> list[PredictDir]:
-    """Every completed prediction of the fit run in ``leaf``: free-forward
-    first, then one-step, then forecasts, each mode's in folder order. Empty
-    when the run was never predicted."""
+    """Every completed prediction of the fit run in ``leaf``: free-forward and
+    one-step together first, then free-forward, one-step and forecasts, each
+    kind's in folder order. Empty when the run was never predicted."""
     found: list[tuple[int, str, Path]] = []
     for d in store.walk(Path(leaf) / PREDICT_DIR, 1):
         rec = store.read_run_record(d)
         if rec is None or rec.status != "completed":
             continue
-        mode = str(_read_options(d).get("mode") or "")
-        rank = _MODE_ORDER.index(mode) if mode in _MODE_ORDER else len(_MODE_ORDER)
+        req = requests_of(d.name)
+        rank = _REQUESTS_ORDER.index(req) if req in _REQUESTS_ORDER else len(_REQUESTS_ORDER)
         found.append((rank, d.name, d))
     found.sort()
     return [PredictDir(name, d, i == 0, _read_options(d)) for i, (_r, name, d) in enumerate(found)]

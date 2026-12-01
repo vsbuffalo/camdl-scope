@@ -17,7 +17,7 @@
      "flagged": false,
      "mean": "-48.81",
      "reason": null,
-     "se": "0.08",
+     "se": "0.07",
      "status": "assessed",
      "z": "0.42"
     },
@@ -31,7 +31,7 @@
      "reason": null,
      "se": "0.07",
      "status": "assessed",
-     "z": "0.32"
+     "z": "0.33"
     },
     {
      "chain": 2,
@@ -41,9 +41,9 @@
      "flagged": false,
      "mean": "-48.85",
      "reason": null,
-     "se": "0.08",
+     "se": "0.07",
      "status": "assessed",
-     "z": "0.25"
+     "z": "0.26"
     },
     {
      "chain": 3,
@@ -94,9 +94,9 @@
   "leaves": [
    {
     "is_open": false,
-    "leaf": "mh-4507cb1ff4e0/seed_1-7fb9d31908ce",
+    "leaf": "mh-4507cb1ff4e0/seed_1-b3772d85a475",
     "method": "mh",
-    "run_id": "7fb9d31908ced35074c889865d3c121ee7ea2d13dbc279ef8ef61e962818b783",
+    "run_id": "b3772d85a47531ff1e342812f3ce306a9dde0407c0b862b7cb57d0d5547f1234",
     "status": "completed",
     "verdict": {
      "band": "severe",
@@ -111,9 +111,9 @@
    },
    {
     "is_open": true,
-    "leaf": "mh-5c79cd68e578/seed_1-dd8749a15555",
+    "leaf": "mh-5c79cd68e578/seed_1-34a0a89004db",
     "method": "mh",
-    "run_id": "dd8749a155559c69a24ef6bc14f0dd61784002514d244355865185f0af1b8d1e",
+    "run_id": "34a0a89004dbb11167cd8badb7c027d5d6d733ae85561eb4806c7490add5826d",
     "status": "completed",
     "verdict": {
      "band": null,
@@ -157,10 +157,10 @@
    {
     "ess_bulk": 137.13,
     "ess_per_chain": [
-     212.667,
-     442.123,
-     802.15,
-     10.9968
+     288.393,
+     448.127,
+     875.921,
+     11.0186
     ],
     "ess_tail": 223.684,
     "ess_text": null,
@@ -178,10 +178,10 @@
    {
     "ess_bulk": 142.52,
     "ess_per_chain": [
-     207.492,
-     460.025,
-     779.377,
-     11.3702
+     277.946,
+     465.754,
+     845.614,
+     11.3941
     ],
     "ess_tail": 249.408,
     "ess_text": null,

@@ -36,7 +36,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tests.storekit import BUILD, StoreKit, events_jsonl
+from tests.storekit import BUILD, PREDICTION_REQUESTS, StoreKit, events_jsonl
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_OUT = _REPO_ROOT / "tests" / "fixtures" / "golden-store"
@@ -300,8 +300,8 @@ def _predictive_observed(
 ) -> None:
     times = list(range(0, t_end, 2))
     patches = SCHEMA["dimensions"]["patch"]["levels"]
-    # camdl.predictive/v3 columns (run spec §2.2.2), less the per-row channels.
-    phead = ["time", "patch", "horizon", "treatment", "fit_rhat_max", "fit_ess_min",
+    # camdl.predictive/v13 columns (run spec §2.2.2), less the per-row channels.
+    phead = ["time", "patch", "condition", "origin", "lead", "treatment", "fit_rhat_max", "fit_ess_min",
              "n_draws", "q05", "q25", "q50", "q75", "q95"]
     ohead = ["time", "patch", "value"]
     prows, orows = [], []
@@ -313,14 +313,15 @@ def _predictive_observed(
             q = [mid - 1.6 * spread, mid - 0.7 * spread, mid,
                  mid + 0.7 * spread, mid + 1.6 * spread]
             q = [max(0.0, x) for x in q]
-            prows.append([t, patch, 0, "none", 1.01, 480, 600, *q])
+            prows.append([t, patch, "none", 0, t, "none", 1.01, 480, 600, *q])
             obs = max(0.0, mid + rng.normal(0.0, spread * 0.5))
             orows.append([t, patch, round(obs)])
     _write_tsv(pdir / "predictive" / "cases.tsv", phead, prows)
     _write_tsv(pdir / "observed" / "cases.tsv", ohead, orows)
     for name in ("predictive.json", "observed.json"):
         (pdir / name).write_text(json.dumps(
-            {"schema": "camdl.predictive/v4", "options": {"mode": "free_forward", **options}},
+            {"schema": "camdl.predictive/v13",
+             "options": {"requests": PREDICTION_REQUESTS["free_forward"], **options}},
             indent=2) + "\n")
 
 

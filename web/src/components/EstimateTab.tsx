@@ -4,6 +4,7 @@ import { startsFinished } from '@/lib/mle'
 import { ForestSkeleton, MutedNotice } from '@/components/States'
 import { Card } from '@/components/ui/card'
 import { fmtValue } from '@/lib/format'
+import { Tex } from '@/components/Tex'
 
 /**
  * The MLE point-estimate view: the optimized θ̂ per parameter, doc-labelled like
@@ -114,7 +115,7 @@ export function EstimateTab({
                         <td className="whitespace-nowrap px-3 py-1.5 text-left">
                           {hasSymbol && (
                             <span className="font-semibold text-ink">
-                              {p.symbol}{' '}
+                              <Tex tex={p.symbol!} />{' '}
                             </span>
                           )}
                           <span

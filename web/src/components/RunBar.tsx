@@ -192,13 +192,20 @@ function ProgressBlurb({ run }: { run: RunSummary }) {
   )
 }
 
-/** A predict's options as camdl recorded them, e.g. `horizon 30 · n draws 200`. */
+/**
+ * A predict's requests (its folder's name before the hash: `all`,
+ * `free_forward`, `one_step`, `forecast`) and its scalar options as camdl
+ * recorded them, e.g. `forecast · n draws 200 · seed 1`. The `requests` list
+ * itself is the folder name spelled out, and empty lists say nothing, so
+ * neither is repeated.
+ */
 function predictLabel(p: { key: string; default: boolean; options: Record<string, unknown> }) {
-  if (p.default) return 'default options'
-  const parts = Object.entries(p.options).map(
-    ([k, v]) => `${k.replace(/_/g, ' ')} ${Array.isArray(v) ? v.join(',') : String(v)}`,
-  )
-  return parts.length ? parts.join(' · ') : p.key
+  const requests = p.key.replace(/-[0-9a-f]+$/, '').replace(/_/g, '-')
+  if (p.default) return `${requests} · default`
+  const parts = Object.entries(p.options)
+    .filter(([, v]) => v !== null && !(Array.isArray(v) && (v.length === 0 || typeof v[0] === 'object')))
+    .map(([k, v]) => `${k.replace(/_/g, ' ')} ${Array.isArray(v) ? v.join(',') : String(v)}`)
+  return [requests, ...parts].join(' · ')
 }
 
 /**

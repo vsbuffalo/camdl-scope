@@ -27,7 +27,7 @@ from tests.fixtures.make_golden_store import (
     build,
     leaf_path,
 )
-from tests.storekit import BUILD
+from tests.storekit import BUILD, PREDICTION_REQUESTS
 
 
 @pytest.fixture
@@ -102,7 +102,8 @@ def test_run_detail_lists_predicts_default_first(client):
     assert [(p["key"], p["default"]) for p in detail["predicts"]] == [
         (default, True), (keyed, False),
     ]
-    assert detail["predicts"][1]["options"] == {"mode": "free_forward", **KEYED_OPTIONS}
+    assert detail["predicts"][1]["options"] == {
+        "requests": PREDICTION_REQUESTS["free_forward"], **KEYED_OPTIONS}
     assert detail["predict"] == default
 
 

@@ -28,6 +28,7 @@ import { ink, token } from '@/lib/theme'
 // outside it lights up red. The band itself is a faint emerald wash.
 const BAR_IN = token('body-dim') // neutral-600 — within the healthy band
 const BAR_OUT = ink('mark-red') // red-600 — outside the band
+import { Tex } from '@/components/Tex'
 const BAND_FILL = ink('mark-emerald') // emerald-500 — faint healthy-zone wash
 const BAND_RULE = ink('mark-emerald-rule') // emerald-400 — band edges
 const FRAME = token('line') // neutral-200 — hairline frame
@@ -597,7 +598,7 @@ function ParamTable({
                 <td className="whitespace-nowrap px-2 py-1.5 text-left">
                   {hasSymbol && (
                     <span className="font-semibold text-ink">
-                      {p.symbol}{' '}
+                      <Tex tex={p.symbol!} />{' '}
                     </span>
                   )}
                   <span className={hasSymbol ? 'text-faint' : 'text-ink'}>
