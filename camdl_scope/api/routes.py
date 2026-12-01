@@ -177,6 +177,16 @@ def _all_warmup(rs: RunState, warmup_pct: int | None) -> bool:
             and last is not None and last < declared)
 
 
+def _first_shown_iter(rs: RunState, warmup_pct: int | None, cutoff: int) -> int:
+    """The first iteration the trace and pair views show. Normally the warm-up
+    cutoff; every row while the run is still inside its burn-in
+    (:func:`_all_warmup`); and every row of an IF2 run, which has no burn-in,
+    its rows being the path of a cooling search. A slider cutoff is honoured."""
+    keep_all = _all_warmup(rs, warmup_pct) or (
+        warmup_pct is None and ingest.is_point_estimate_algorithm(rs.meta.algorithm))
+    return (rs.min_iter() or 0) if keep_all else cutoff
+
+
 def _declared_warmup_pct(rs: RunState) -> float | None:
     """The declared warm-up as a share of the iterations on disk, for placing
     the slider; ``None`` when the run declares none or has no draws yet."""
@@ -779,6 +789,10 @@ _OBJECTIVE_FAMILY = (
     "obs_ll",
     "transition_ll",
     "log_complete_data_ll",
+    # IF2's in-run log-likelihood, under its parameter perturbations. Its clean
+    # `loglik` is not here: it is NA until the run ends, and a column that is
+    # missing on every row would drop every row of the aligned draws.
+    "if2_perturbed_loglik",
 )
 
 
@@ -1234,7 +1248,7 @@ def get_draws(
             draws={p: [] for p in params}, prior=prior, prior_density={},
         )
     all_warmup = _all_warmup(rs, warmup_pct)
-    s = _build_draws(meta, rs, (rs.min_iter() or 0) if all_warmup else cutoff, max_draws)
+    s = _build_draws(meta, rs, _first_shown_iter(rs, warmup_pct, cutoff), max_draws)
     return DrawsResponse(
         run_id=run_id, warmup_pct=warmup_pct, all_warmup=all_warmup,
         warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else cutoff),
@@ -1569,9 +1583,7 @@ def get_traces(
     _select_chains(rs, chains)
     cutoff = _warmup_cutoff(rs, warmup_pct)
     all_warmup = _all_warmup(rs, warmup_pct)
-    # IF2 has no burn-in: its rows are a cooling search's path, all of them kept.
-    keep_all = all_warmup or (warmup_pct is None and ingest.is_point_estimate_algorithm(meta.algorithm))
-    trim_at = (rs.min_iter() or 0) if keep_all else cutoff
+    trim_at = _first_shown_iter(rs, warmup_pct, cutoff)
 
     objectives = [
         c for c in ("log_posterior", "log_likelihood", "if2_perturbed_loglik", "loglik")

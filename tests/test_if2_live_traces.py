@@ -71,3 +71,15 @@ def test_if2_traces_return_every_row_from_iteration_zero(run_id):
             assert s["iters"] == list(range(ROWS))
     chain1 = next(s for s in by_param["beta"]["series"] if s["chain"] == 1)
     assert chain1["values"][0] == pytest.approx(1.1)
+
+
+def test_if2_pair_draws_are_every_iteration_of_every_chain(run_id):
+    """The pair plot pools every iteration of every chain, untrimmed, with the
+    perturbed log-likelihood to pair against; the all-NA clean `loglik` is not
+    offered, since it would drop every row of the aligned draws."""
+    d = _client().get(f"/api/runs/{run_id}/draws?max_draws=5000").json()
+    assert d["params"] == PARAMS
+    assert d["objectives"] == ["if2_perturbed_loglik"]
+    n_rows = _trace(0).count("\n") - 2  # the comment and header lines
+    assert d["n_draws"] == 2 * n_rows
+    assert sorted(set(d["chain"])) == [0, 1]

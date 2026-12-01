@@ -32,7 +32,13 @@ export function PairTab({
   warmupPct,
   onWarmupPct,
   warmupDeclaredPct,
-}: { runId: string } & ChainControls) {
+  if2 = false,
+}: {
+  runId: string
+  /** An IF2 run: each point is one iteration of a chain's cooling search, so
+   *  there is no warm-up to choose and no posterior summary to overlay. */
+  if2?: boolean
+} & ChainControls) {
   const [priorXlimMode, setPriorXlimMode] = usePersisted<PriorXlimMode>(
     'pair:xlim-mode',
     'posterior',
@@ -146,13 +152,23 @@ export function PairTab({
         draws.isPlaceholderData && 'opacity-60',
       )}
     >
-      <WarmupControl
-        value={warmupPct}
-        declaredPct={warmupDeclaredPct}
-        onChange={onWarmupPct}
-        cutoff={posterior.data?.warmup_cutoff ?? draws.data?.warmup_cutoff ?? null}
-        nTail={posterior.data?.n_tail ?? null}
-      />
+      {if2 ? (
+        <p className="bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
+          Each point is one iteration of one chain's IF2 search: the filter's mean
+          of each parameter at that iteration. The cloud traces the path of a
+          cooling search, so read it for where the chains go and whether they meet,
+          not as a posterior or a confidence region. The log-likelihood available
+          to pair against is the perturbed in-run value (if2_perturbed_loglik).
+        </p>
+      ) : (
+        <WarmupControl
+          value={warmupPct}
+          declaredPct={warmupDeclaredPct}
+          onChange={onWarmupPct}
+          cutoff={posterior.data?.warmup_cutoff ?? draws.data?.warmup_cutoff ?? null}
+          nTail={posterior.data?.n_tail ?? null}
+        />
+      )}
 
       {draws.data?.all_warmup && (
         <p className="border-t border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
@@ -162,7 +178,7 @@ export function PairTab({
         </p>
       )}
 
-      {chainIds.length > 1 && (
+      {!if2 && chainIds.length > 1 && (
         <ChainSelect
           chainIds={chainIds}
           excluded={excludedChains}
@@ -324,7 +340,7 @@ export function PairTab({
           )}
           <PairPlot
             draws={draws.data}
-            posterior={posterior.data}
+            posterior={if2 ? undefined : posterior.data}
             params={visibleParams}
             priorXlimMode={priorXlimMode}
             marginalsByChain={marginalsByChain}

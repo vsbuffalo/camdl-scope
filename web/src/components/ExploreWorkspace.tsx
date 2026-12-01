@@ -41,6 +41,24 @@ const NO_CHAINS: Set<number> = new Set()
 const noop = () => {}
 
 /** MLE fit view: the point estimate and the multi-start diagnostic. */
+/** IF2 has no warm-up and its chains are restarts, not replicates to exclude
+ *  from a pool: the chain and warm-up controls the Bayesian tabs take stay
+ *  inert for its Traces and Pair tabs. */
+function if2ChainProps(run: RunSummary) {
+  return {
+    chainIds: [...run.chain_ids].sort((a, b) => a - b),
+    excludedChains: NO_CHAINS,
+    onToggleChain: noop,
+    onResetChains: noop,
+    onSetExcludedChains: noop,
+    deadChainIds: [],
+    frozenChainIds: [],
+    warmupPct: null,
+    onWarmupPct: noop,
+    warmupDeclaredPct: null,
+  }
+}
+
 function MleTabs({ run }: { run: RunSummary }) {
   const detail = useRun(run.run_id)
   const hasQuantities = (detail.data?.available_quantities?.length ?? 0) > 0
@@ -48,7 +66,12 @@ function MleTabs({ run }: { run: RunSummary }) {
   const tabs = [
     { value: 'estimate', label: 'Estimate' },
     { value: 'starts', label: 'Starts' },
-    ...(run.algorithm === 'if2' ? [{ value: 'traces', label: 'Traces' }] : []),
+    ...(run.algorithm === 'if2'
+      ? [
+          { value: 'traces', label: 'Traces' },
+          { value: 'pair', label: 'Pair' },
+        ]
+      : []),
     ...(hasQuantities ? [{ value: 'quantities', label: 'Quantities' }] : []),
     { value: 'source', label: 'Model' },
   ]
@@ -81,24 +104,14 @@ function MleTabs({ run }: { run: RunSummary }) {
         <StartsTab runId={run.run_id} status={run.status} />
       </TabsContent>
       {run.algorithm === 'if2' && (
-        <TabsContent value="traces">
-          {/* IF2 has no warm-up and its chains are restarts, not replicates to
-              exclude from a pool: the chain and warm-up controls stay inert. */}
-          <TracesTab
-            runId={run.run_id}
-            if2
-            chainIds={[...run.chain_ids].sort((a, b) => a - b)}
-            excludedChains={NO_CHAINS}
-            onToggleChain={noop}
-            onResetChains={noop}
-            onSetExcludedChains={noop}
-            deadChainIds={[]}
-            frozenChainIds={[]}
-            warmupPct={null}
-            onWarmupPct={noop}
-            warmupDeclaredPct={null}
-          />
-        </TabsContent>
+        <>
+          <TabsContent value="traces">
+            <TracesTab runId={run.run_id} if2 {...if2ChainProps(run)} />
+          </TabsContent>
+          <TabsContent value="pair">
+            <PairTab runId={run.run_id} if2 {...if2ChainProps(run)} />
+          </TabsContent>
+        </>
       )}
       {hasQuantities && (
         <TabsContent value="quantities">
