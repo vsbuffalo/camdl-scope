@@ -37,6 +37,9 @@ function ResultsTabs({ run }: { run: RunSummary }) {
   )
 }
 
+const NO_CHAINS: Set<number> = new Set()
+const noop = () => {}
+
 /** MLE fit view: the point estimate and the multi-start diagnostic. */
 function MleTabs({ run }: { run: RunSummary }) {
   const detail = useRun(run.run_id)
@@ -45,6 +48,7 @@ function MleTabs({ run }: { run: RunSummary }) {
   const tabs = [
     { value: 'estimate', label: 'Estimate' },
     { value: 'starts', label: 'Starts' },
+    ...(run.algorithm === 'if2' ? [{ value: 'traces', label: 'Traces' }] : []),
     ...(hasQuantities ? [{ value: 'quantities', label: 'Quantities' }] : []),
     { value: 'source', label: 'Model' },
   ]
@@ -76,6 +80,26 @@ function MleTabs({ run }: { run: RunSummary }) {
       <TabsContent value="starts">
         <StartsTab runId={run.run_id} status={run.status} />
       </TabsContent>
+      {run.algorithm === 'if2' && (
+        <TabsContent value="traces">
+          {/* IF2 has no warm-up and its chains are restarts, not replicates to
+              exclude from a pool: the chain and warm-up controls stay inert. */}
+          <TracesTab
+            runId={run.run_id}
+            if2
+            chainIds={[...run.chain_ids].sort((a, b) => a - b)}
+            excludedChains={NO_CHAINS}
+            onToggleChain={noop}
+            onResetChains={noop}
+            onSetExcludedChains={noop}
+            deadChainIds={[]}
+            frozenChainIds={[]}
+            warmupPct={null}
+            onWarmupPct={noop}
+            warmupDeclaredPct={null}
+          />
+        </TabsContent>
+      )}
       {hasQuantities && (
         <TabsContent value="quantities">
           <QuantitiesTab runId={run.run_id} />

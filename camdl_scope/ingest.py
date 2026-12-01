@@ -85,13 +85,21 @@ def _chain_id(p: Path) -> int | None:
     return int(m.group(1)) if m else None
 
 
-def _seed_chain_paths(seed_dir: Path) -> dict[int, Path]:
+#: IF2 streams each chain's per-iteration parameters to this file while it
+#: runs; every other method that traces writes ``trace.tsv``.
+IF2_TRACE = "parameter_traces.tsv"
+
+
+def _seed_chain_paths(seed_dir: Path, algorithm: str = "") -> dict[int, Path]:
+    """Each chain's trace file: ``chain_<k>/trace.tsv``, or for IF2
+    ``chain_<k>/parameter_traces.tsv`` (the path of its cooling search)."""
+    name = IF2_TRACE if algorithm == "if2" else "trace.tsv"
     out: dict[int, Path] = {}
     for cd in sorted(seed_dir.glob("chain_*")):
         cid = _chain_id(cd)
         if cid is None:
             continue
-        tp = cd / "trace.tsv"
+        tp = cd / name
         if tp.exists():
             out[cid] = tp
     return out
@@ -502,9 +510,10 @@ def _read_run(leaf: Path, view: _StoreView) -> _Run | None:
     algorithm = store.read_fit_algorithm(leaf)
     seed_block = chain.get("seed")
     seed = seed_block.get("seed") if isinstance(seed_block, dict) else None
-    paths = _seed_chain_paths(leaf)
+    paths = _seed_chain_paths(leaf, algorithm)
     if is_point_estimate_algorithm(algorithm):
-        has_rows = mle_mod.has_restart_rows(leaf)
+        # IF2 also streams iteration rows before any chain finishes.
+        has_rows = mle_mod.has_restart_rows(leaf) or bool(_nonempty(paths))
     else:
         has_rows = bool(_nonempty(paths))
     return _Run(
@@ -614,12 +623,12 @@ def _trace_columns(chain_paths: dict[int, Path]) -> list[str]:
     """The header of the first chain trace that has one."""
     for _, path in sorted(chain_paths.items()):
         try:
-            with path.open() as fh:
-                line = fh.readline()
+            with path.open("rb") as fh:
+                line = _read_header_line(fh)
         except OSError:
             continue
-        if line.endswith("\n"):
-            return line.rstrip("\n").split("\t")
+        if line is not None:
+            return line.decode("utf-8", "replace").rstrip("\n").split("\t")
     return []
 
 
@@ -707,6 +716,18 @@ def resolve_run(metas: list[RunMeta], run_id: str) -> RunMeta | None:
 _TAIL_PROBE_BYTES = 16_384
 
 
+def _read_header_line(fh) -> bytes | None:
+    """The header line of a trace opened in binary mode, leaving ``fh`` just
+    after it. Leading ``#`` lines (IF2 writes ``# <camdl version>`` first) are
+    comments and skipped. ``None`` when no complete header line is there yet."""
+    while True:
+        line = fh.readline()
+        if not line.endswith(b"\n"):
+            return None
+        if not line.startswith(b"#"):
+            return line
+
+
 def read_last_iter(path: Path) -> int | None:
     """The last iteration number in a trace, read from its TAIL.
 
@@ -721,9 +742,10 @@ def read_last_iter(path: Path) -> int | None:
     try:
         size = path.stat().st_size
         with path.open("rb") as fh:
-            header = fh.readline().decode("utf-8", "replace")
-            if not header:
+            raw = _read_header_line(fh)
+            if raw is None:
                 return None
+            header = raw.decode("utf-8", "replace")
             cols = _normalize_header(header.rstrip("\n").split("\t"))
             try:
                 idx = cols.index(ITER_COL)
@@ -758,8 +780,8 @@ def read_last_iter(path: Path) -> int | None:
 
 def _normalize_header(cols: list[str]) -> list[str]:
     """Rename the iteration column (``sweep``/``step``) to the canonical
-    ``draw``; leave everything else."""
-    return [ITER_COL if c in ("sweep", "step") else c for c in cols]
+    ``draw`` (``iteration`` is IF2's name for it); leave everything else."""
+    return [ITER_COL if c in ("sweep", "step", "iteration") else c for c in cols]
 
 
 def _parse_block(text: str, header: list[str]) -> pl.DataFrame | None:
@@ -778,6 +800,7 @@ def _parse_block(text: str, header: list[str]) -> pl.DataFrame | None:
             has_header=True,
             truncate_ragged_lines=True,
             infer_schema_length=10000,
+            null_values=["NA"],  # IF2 writes `NA` for a loglik it has not evaluated yet
         )
     except Exception:
         return None
@@ -811,8 +834,8 @@ def tail_chain(buf: ChainBuffer) -> int:
     with path.open("rb") as fh:
         # Ensure we have the header before reading data offsets.
         if buf.header is None:
-            first = fh.readline()
-            if not first.endswith(b"\n"):
+            first = _read_header_line(fh)
+            if first is None:
                 # Header itself not yet complete.
                 return 0
             raw_header = first.decode("utf-8", "replace").rstrip("\n").split("\t")

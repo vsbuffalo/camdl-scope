@@ -1562,10 +1562,12 @@ def get_traces(
     declared, last = meta.declared_burn_in, rs.max_iter()
     all_warmup = (warmup_pct is None and declared is not None
                   and last is not None and last < declared)
-    trim_at = (rs.min_iter() or 0) if all_warmup else cutoff
+    # IF2 has no burn-in: its rows are a cooling search's path, all of them kept.
+    keep_all = all_warmup or (warmup_pct is None and ingest.is_point_estimate_algorithm(meta.algorithm))
+    trim_at = (rs.min_iter() or 0) if keep_all else cutoff
 
     objectives = [
-        c for c in ("log_posterior", "log_likelihood")
+        c for c in ("log_posterior", "log_likelihood", "if2_perturbed_loglik", "loglik")
         if c in AUX_COLUMNS and any(c in b.aux for b in rs.chains.values())
     ]
     traces: list[ParamTrace] = []
@@ -1589,6 +1591,8 @@ def get_traces(
                 sel = np.unique(np.linspace(0, it.size - 1, max_points).astype(int))
                 it, vv = it[sel], vv[sel]
             finite = np.isfinite(vv)
+            if not finite.any():
+                continue  # e.g. IF2's `loglik`, NA until the run ends
             series.append(
                 TraceSeries(
                     chain=int(cid),

@@ -22,7 +22,12 @@ const MONO = 'var(--font-mono)'
 
 // Auxiliary objective traces (Stan's lp__ and friends) that ride at the end of
 // the trace list. Estimated-param panels are always shown; these are toggleable.
-const OBJECTIVE_NAMES = new Set(['log_posterior', 'log_likelihood'])
+const OBJECTIVE_NAMES = new Set([
+  'log_posterior',
+  'log_likelihood',
+  'if2_perturbed_loglik',
+  'loglik',
+])
 
 type TracePoint = { iter: number; value: number; chain: number }
 
@@ -163,7 +168,8 @@ export function TracesTab({
   warmupPct,
   onWarmupPct,
   warmupDeclaredPct,
-}: { runId: string } & ChainControls) {
+  if2 = false,
+}: { runId: string; if2?: boolean } & ChainControls) {
   const chains = includedChains({ chainIds, excludedChains })
   const { data, isPending, isError, isPlaceholderData } = useTraces(
     runId,
@@ -210,15 +216,22 @@ export function TracesTab({
         isPlaceholderData && 'opacity-60',
       )}
     >
-      <WarmupControl
-        value={warmupPct}
-        declaredPct={warmupDeclaredPct}
-        onChange={onWarmupPct}
-        cutoff={data?.warmup_cutoff ?? null}
-        nTail={null}
-      />
+      {if2 ? (
+        <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
+          IF2 traces are the path of a cooling search, not posterior draws; while the run is going
+          the log-likelihood shown is the perturbed in-run value (if2_perturbed_loglik).
+        </p>
+      ) : (
+        <WarmupControl
+          value={warmupPct}
+          declaredPct={warmupDeclaredPct}
+          onChange={onWarmupPct}
+          cutoff={data?.warmup_cutoff ?? null}
+          nTail={null}
+        />
+      )}
 
-      {chainIds.length > 1 && (
+      {!if2 && chainIds.length > 1 && (
         <ChainSelect
           chainIds={chainIds}
           excluded={excludedChains}
