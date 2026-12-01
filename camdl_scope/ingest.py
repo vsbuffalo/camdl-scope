@@ -68,10 +68,6 @@ _log = logging.getLogger(__name__)
 #: (run folder, reason) pairs already logged, so a poll does not repeat them.
 _warned_docs: set[tuple[Path, str]] = set()
 
-#: A heartbeat (``progress.json``) is rewritten every 5–10 s; allow a few missed
-#: beats before a ``running`` one is treated as stale. Used only for an owner on
-#: another host, whose process this reader cannot see.
-PROGRESS_STALE_S = 30.0
 
 #: The kind directory fits live under, and the depth of a run below its
 #: problem's ``runs/`` (the method level, then the run).
@@ -135,10 +131,10 @@ def read_progress(seed_dir: Path) -> RunProgress | None:
 
 def progress_is_fresh(prog: RunProgress, now: float | None = None) -> bool:
     """A ``running`` heartbeat whose ``updated_at`` is within the staleness
-    window."""
+    window for an owner on another host (:data:`store.REMOTE_PROGRESS_STALE_S`)."""
     if prog.updated_at is None:
         return True
-    return (now or time.time()) - prog.updated_at <= PROGRESS_STALE_S
+    return (now or time.time()) - prog.updated_at <= store.REMOTE_PROGRESS_STALE_S
 
 
 def is_point_estimate_algorithm(algorithm: str) -> bool:
@@ -576,7 +572,7 @@ def _run_meta(
         model=str(problem_names.get("model") or ""),
         algorithm=run.algorithm or "unknown",
         backend=backend,
-        estimated=list(meta.get("estimated", [])),
+        estimated=_estimated(meta, leaf, run.chain_paths),
         target_sweeps=int(target) if target is not None else None,
         declared_burn_in=int(burn_in) if burn_in is not None else None,
         thin=int(thin) if thin is not None else 1,
@@ -595,6 +591,36 @@ def _run_meta(
         model_ir=model_dir / "model.ir.json" if model_dir else None,
         store_root=view.root,
     )
+
+
+def _estimated(meta: dict, leaf: Path, chain_paths: dict[int, Path]) -> list[str]:
+    """The run's estimated parameters, in the model's order: ``fit.meta.json``'s
+    ``estimated``, which camdl writes when the run ends; until then, the
+    names declared in the run's ``fit.toml`` ``[estimate]`` that its traces
+    carry, a vector parameter ``b`` matching its ``b[...]`` columns. The
+    declaration, not the trace header, says which columns are parameters, so
+    a sampler column this reader does not know is not shown as one."""
+    declared = meta.get("estimated")
+    if declared:
+        return list(declared)
+    names = store.read_fit_estimate(leaf)
+    header = _trace_columns(chain_paths)
+    if not names or not header:
+        return []
+    return [c for n in names for c in header if c == n or c.startswith(f"{n}[")]
+
+
+def _trace_columns(chain_paths: dict[int, Path]) -> list[str]:
+    """The header of the first chain trace that has one."""
+    for _, path in sorted(chain_paths.items()):
+        try:
+            with path.open() as fh:
+                line = fh.readline()
+        except OSError:
+            continue
+        if line.endswith("\n"):
+            return line.rstrip("\n").split("\t")
+    return []
 
 
 def _model_docs(root: Path, leaf: Path) -> ModelDocs:

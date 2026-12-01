@@ -755,6 +755,11 @@ class TracesResponse(BaseModel):
     warmup_cutoff: int
     params: list[str]
     traces: list[ParamTrace]
+    #: The run is still inside its declared burn-in, so every row is warm-up.
+    #: The rows are then returned rather than trimmed (trimming would leave
+    #: nothing to watch), and ``warmup_cutoff`` is the declared burn-in,
+    #: ahead of the last row.
+    all_warmup: bool = False
 
 
 # --- Compare workspace -------------------------------------------------------

@@ -230,6 +230,14 @@ export function TracesTab({
         />
       )}
 
+      {data?.all_warmup && (
+        <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
+          <span className="font-medium text-ink">Still in burn-in.</span> Every row so far is
+          before the declared burn-in of {data.warmup_cutoff}, so all of them are warm-up: they are
+          shown to watch the sampler settle, and none will count toward the posterior.
+        </p>
+      )}
+
       {isPending && <ForestSkeleton rows={4} />}
 
       {isError && (
@@ -276,7 +284,7 @@ export function TracesTab({
             <div ref={figRef} className="bg-surface">
               <div className="flex items-center justify-between gap-3 border-b border-hairline px-3 py-2">
                 <span className="text-[10px] font-medium uppercase tracking-wider text-faint">
-                  iteration traces · mixing
+                  iteration traces · {data.all_warmup ? 'warm-up only' : 'mixing'}
                 </span>
                 <ChainLegend chains={chainDomain} />
               </div>

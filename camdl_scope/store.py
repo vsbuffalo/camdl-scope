@@ -55,6 +55,17 @@ RUN_FILE = "run.json"
 INVOCATIONS_DIR = ".invocations"
 OWNERS_DIR = ".owners"
 
+#: How old a progress file may be, in seconds, before an owner on another host
+#: reads as stopped. This reader cannot see such a process, so the age of its
+#: progress file is the only evidence. camdl rewrites the file every few
+#: seconds, but a store copied from another machine (``camdl-cloud pull``)
+#: carries the file as of the last copy: the pool publishes about once a minute
+#: and a copy is typically refreshed every two, so a live run's file is
+#: routinely 1-3 minutes old there, plus any clock difference between the
+#: hosts. Ten minutes covers that; the cost is that a remote run killed
+#: without ending its claim reads as running for up to ten minutes.
+REMOTE_PROGRESS_STALE_S = 600.0
+
 #: Where a store is looked for, in camdl's order: ``--store``, then this
 #: variable, then ``./camdl-store``.
 STORE_ENV = "CAMDL_STORE"
@@ -245,6 +256,21 @@ def read_run_record(folder: Path) -> RunRecord | None:
 
 
 METHOD_FILE = "method.toml"
+FIT_FILE = "fit.toml"
+
+
+def read_fit_estimate(folder: Path) -> list[str]:
+    """The names in the ``[estimate]`` table of a fit run's copy of its fit
+    file (``fit.toml``), in the order written, which is the order camdl's
+    ``fit.meta.json`` lists them in. Empty when the file is not there or has
+    no such table. camdl writes ``fit.meta.json`` only when a run ends, so this
+    is how a running fit's parameters are known."""
+    try:
+        with (folder / FIT_FILE).open("rb") as fh:
+            est = tomllib.load(fh).get("estimate")
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    return [str(k) for k in est] if isinstance(est, dict) else []
 
 
 def read_fit_method(folder: Path) -> dict:

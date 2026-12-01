@@ -18,6 +18,8 @@ export interface paths {
          *     Run discovery is best-effort: a malformed/absent store must never 500 the
          *     health probe, so discovery failures degrade to ``runs: 0`` rather than
          *     propagating (the broad guard is deliberate and scoped to this probe).
+         *     The failure is reported as ``discovery_error``, since a count of 0 alone
+         *     reads as an empty store and hides why ``/api/runs`` fails.
          */
         get: operations["health_api_health_get"];
         put?: never;
@@ -2739,6 +2741,11 @@ export interface components {
             params: string[];
             /** Traces */
             traces: components["schemas"]["ParamTrace"][];
+            /**
+             * All Warmup
+             * @default false
+             */
+            all_warmup: boolean;
         };
         /** ValidationError */
         ValidationError: {

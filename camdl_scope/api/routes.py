@@ -1555,6 +1555,14 @@ def get_traces(
     rs = build_run_state(meta)
     _select_chains(rs, chains)
     cutoff = _warmup_cutoff(rs, warmup_pct)
+    # While a run is inside its declared burn-in every row is warm-up, and the
+    # trim below would leave at most the last row of each chain. That is when a
+    # sampler is most worth watching, so show all its rows and say they are
+    # warm-up. A cutoff the viewer chose on the slider is honoured as set.
+    declared, last = meta.declared_burn_in, rs.max_iter()
+    all_warmup = (warmup_pct is None and declared is not None
+                  and last is not None and last < declared)
+    trim_at = (rs.min_iter() or 0) if all_warmup else cutoff
 
     objectives = [
         c for c in ("log_posterior", "log_likelihood")
@@ -1575,7 +1583,7 @@ def get_traces(
             # removes the messy initial transient (and the y-scale rescales to
             # the stationary region). At warmup_pct=0 the cutoff is the first
             # sweep, so nothing is dropped.
-            keep = it >= cutoff
+            keep = it >= trim_at
             it, vv = it[keep], vv[keep]
             if it.size > max_points:
                 sel = np.unique(np.linspace(0, it.size - 1, max_points).astype(int))
@@ -1591,8 +1599,8 @@ def get_traces(
         if series:
             traces.append(ParamTrace(param=p, series=series))
     return TracesResponse(
-        run_id=run_id, warmup_cutoff=cutoff,
-        params=[t.param for t in traces], traces=traces,
+        run_id=run_id, warmup_cutoff=(int(declared) if all_warmup else cutoff),
+        params=[t.param for t in traces], traces=traces, all_warmup=all_warmup,
     )
 
 

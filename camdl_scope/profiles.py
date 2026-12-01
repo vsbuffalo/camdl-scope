@@ -54,9 +54,6 @@ SENTINEL_LOGLIK = -1e99
 #: directory (problem, focal values, method, then the point).
 POINT_KIND = "profile_point"
 POINT_DEPTH = 4
-#: A running command's progress file is rewritten every few seconds; this many
-#: seconds without one reads as stopped, for an owner on another host.
-PROGRESS_STALE_S = 30.0
 
 
 @dataclass(frozen=True)
@@ -299,7 +296,7 @@ def _status(
         return "stalled"
     alive = liveness.alive(inv.owner)
     if alive is None:
-        alive = beat is not None and now - beat <= PROGRESS_STALE_S
+        alive = beat is not None and now - beat <= store.REMOTE_PROGRESS_STALE_S
     return "running" if alive else "stalled"
 
 

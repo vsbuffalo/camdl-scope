@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from camdl_scope import assembly, ingest
+from camdl_scope import assembly, ingest, store
 from camdl_scope.state import RunState
 from tests.storekit import StoreKit
 
@@ -160,7 +160,7 @@ def test_owner_on_another_host_is_judged_by_its_heartbeat(kit):
     stale = _mkrun(kit, "remote-stale", rows=50, status="running")
     _move_owner_to_another_host(kit, stale)
     kit.beat(stale, phase="sampling", step=600, total=1000,
-             age=ingest.PROGRESS_STALE_S + 90)
+             age=store.REMOTE_PROGRESS_STALE_S + 90)
     reg = _registry(kit.root)
     assert reg["remote-fresh"].meta.owner_alive is None
     assert reg["remote-fresh"].status.value == "running"
