@@ -61,6 +61,7 @@ export type QuantityBandPoint = components['schemas']['QuantityBandPoint']
 export type QuantityScalarsResponse = components['schemas']['QuantityScalarsResponse']
 export type QuantityScalarRow = components['schemas']['QuantityScalarRow']
 export type MleResponse = components['schemas']['MleResponse']
+export type If2ProgressResponse = components['schemas']['If2ProgressResponse']
 export type MleParam = components['schemas']['MleParam']
 export type MleRestart = components['schemas']['MleRestart']
 export type ChainLoglikModel = components['schemas']['ChainLoglikModel']
@@ -179,6 +180,11 @@ export function getDraws(
   return getJson<DrawsResponse>(
     `/api/runs/${id}/draws?${warmupParam(warmupPct)}max_draws=${maxDraws}${chainsParam(chains)}`,
   )
+}
+
+/** A running IF2 fit's current estimates, from each chain's streamed trace. */
+export function getIf2Progress(runId: string): Promise<If2ProgressResponse> {
+  return getJson<If2ProgressResponse>(`/api/runs/${encodeURIComponent(runId)}/if2-progress`)
 }
 
 /** An MLE ('scout') fit's point estimate + the result of each start. */

@@ -99,3 +99,27 @@ def test_if2_pair_and_traces_take_the_same_chain_and_warm_up_controls(run_id):
     assert set(one["chain"]) == {1}
     one_t = c.get(f"/api/runs/{run_id}/traces?max_points=4000&chains=1").json()
     assert all(s["chain"] == 1 for tr in one_t["traces"] for s in tr["series"])
+
+
+def test_if2_progress_ranks_chains_by_recent_perturbed_loglik(run_id):
+    """Each chain's current log-likelihood is the mean of its last `window`
+    perturbed values, chains leader first; its estimates are the last row."""
+    d = _client().get(f"/api/runs/{run_id}/if2-progress").json()
+    w = d["window"]
+    assert d["params"] == PARAMS and d["n_iterations"] == 100
+    assert [c["chain"] for c in d["chains"]] == [0, 1]  # chain 0 is 1 nat ahead at every row
+    lead, second = d["chains"]
+    recent = [-200.0 + i for i in range(ROWS - w, ROWS)]
+    assert lead["recent_mean"] == pytest.approx(sum(recent) / w)
+    assert lead["recent_n"] == w and lead["iteration"] == ROWS - 1
+    assert lead["behind_leader"] == 0 and second["behind_leader"] == pytest.approx(1.0)
+    assert second["estimates"]["beta"] == pytest.approx(0.1 + 0.001 * (ROWS - 1) + 1)
+
+
+def test_if2_progress_is_only_for_if2_runs(tmp_path, monkeypatch):
+    from tests.storekit import StoreKit
+    kit = StoreKit.create(tmp_path / "camdl-store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    problem = kit.problem(name="mh-only")
+    kit.fit_run(problem, algorithm="mh")
+    assert _client().get(f"/api/runs/{problem.name}/if2-progress").status_code == 404

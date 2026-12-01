@@ -1443,3 +1443,35 @@ class StoreResponse(BaseModel):
     store: str
     scan: StoreScanState
     snapshot: StoreSnapshotModel | None = None
+
+
+class If2ChainProgress(BaseModel):
+    """Where one IF2 chain's search is now, from its streamed
+    ``parameter_traces.tsv``. The log-likelihood is the perturbed in-run value
+    (``if2_perturbed_loglik``), biased low and noisy, not camdl's clean
+    evaluation of the chain."""
+
+    chain: int
+    #: The last iteration the chain has written.
+    iteration: int
+    #: Mean and standard deviation of the perturbed log-likelihood over the
+    #: chain's last ``window`` iterations (fewer when it has written fewer).
+    recent_mean: float | None = None
+    recent_sd: float | None = None
+    recent_n: int = 0
+    #: ``recent_mean`` of the leading chain minus this chain's, so 0 for the
+    #: leader and positive behind it.
+    behind_leader: float | None = None
+    #: Each parameter's filter mean at the chain's last iteration.
+    estimates: dict[str, float] = {}
+
+
+class If2ProgressResponse(BaseModel):
+    """A running IF2 fit's current estimates: one row per chain, ranked by
+    recent perturbed log-likelihood, leader first."""
+
+    run_id: str
+    window: int
+    n_iterations: int | None = None
+    params: list[str]
+    chains: list[If2ChainProgress]

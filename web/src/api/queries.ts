@@ -19,6 +19,7 @@ import {
   getRun,
   getRuns,
   getStore,
+  getIf2Progress,
   getMle,
   getSims,
   getSimSeries,
@@ -215,6 +216,19 @@ export function useMle(runId: string | undefined, status?: string) {
     refetchInterval: live ? 5_000 : false,
     // Keep the provisional answer on screen across the status change, but never
     // another run's.
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === (runId ?? '∅') ? prev : undefined,
+  })
+}
+
+/** A running IF2 fit's current estimates; polled while it runs. */
+export function useIf2Progress(runId: string | undefined, enabled: boolean, status?: string) {
+  const live = status === 'running' || status === 'warming'
+  return useQuery({
+    queryKey: ['if2-progress', runId ?? '∅', status ?? ''],
+    queryFn: () => getIf2Progress(runId as string),
+    enabled: Boolean(runId) && enabled,
+    refetchInterval: live ? 10_000 : false,
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === (runId ?? '∅') ? prev : undefined,
   })

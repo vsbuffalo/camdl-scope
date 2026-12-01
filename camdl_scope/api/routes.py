@@ -58,6 +58,8 @@ from .models import (
     ChainLoglikRow,
     ChainMessage,
     ChainMixing,
+    If2ChainProgress,
+    If2ProgressResponse,
     PanelColumn,
     RhatWithheldGroup,
     PriorPosteriorResponse,
@@ -1026,6 +1028,51 @@ def _thin(points: list[tuple[int, float | None]], cap: int) -> list[tuple[int, f
     step = math.ceil(len(points) / cap)
     out = points[::step]
     return out if out[-1] == points[-1] else [*out, points[-1]]
+
+
+#: How many of a chain's latest IF2 iterations its current log-likelihood is
+#: averaged over: enough to steady the perturbed value's noise, few enough to
+#: follow a search that is still moving.
+IF2_RECENT_WINDOW = 10
+
+
+@router.get("/runs/{run_id}/if2-progress", response_model=If2ProgressResponse)
+def get_if2_progress(run_id: str) -> If2ProgressResponse:
+    """A running IF2 fit's current estimates, from each chain's streamed
+    trace: its latest parameter values, and its perturbed log-likelihood over
+    its last :data:`IF2_RECENT_WINDOW` iterations, chains ranked leader first.
+    camdl's clean evaluation of each chain replaces this when the chain ends
+    (``/mle``)."""
+    meta = _find_meta(_store(), run_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    if meta.algorithm != "if2":
+        raise HTTPException(status_code=404, detail=f"not an IF2 run: {run_id}")
+    rs = build_run_state(meta)
+    params = list(meta.estimated)
+    rows: list[If2ChainProgress] = []
+    for cid, buf in sorted(rs.chains.items()):
+        if buf.n == 0:
+            continue
+        ll = buf.aux.get("if2_perturbed_loglik")
+        recent = ll[-IF2_RECENT_WINDOW:] if ll is not None else np.array([])
+        recent = recent[np.isfinite(recent)]
+        rows.append(If2ChainProgress(
+            chain=int(cid), iteration=int(buf.iters[-1]),
+            recent_mean=float(recent.mean()) if recent.size else None,
+            recent_sd=float(recent.std(ddof=1)) if recent.size > 1 else None,
+            recent_n=int(recent.size),
+            estimates={p: float(buf.values[p][-1]) for p in params
+                       if p in buf.values and np.isfinite(buf.values[p][-1])},
+        ))
+    ranked = sorted(rows, key=lambda r: -math.inf if r.recent_mean is None else r.recent_mean, reverse=True)
+    lead = ranked[0].recent_mean if ranked else None
+    for r in ranked:
+        r.behind_leader = (lead - r.recent_mean) if lead is not None and r.recent_mean is not None else None
+    return If2ProgressResponse(
+        run_id=run_id, window=IF2_RECENT_WINDOW, n_iterations=meta.target_sweeps,
+        params=params, chains=ranked,
+    )
 
 
 @router.get("/runs/{run_id}/mle", response_model=MleResponse)

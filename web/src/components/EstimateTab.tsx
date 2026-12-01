@@ -1,4 +1,5 @@
-import { useMle } from '@/api/queries'
+import { useIf2Progress, useMle } from '@/api/queries'
+import { If2CurrentEstimates } from '@/components/If2CurrentEstimates'
 import { MleRunNotes } from '@/components/MleRunNotes'
 import { startsFinished } from '@/lib/mle'
 import { ForestSkeleton, MutedNotice } from '@/components/States'
@@ -25,6 +26,12 @@ export function EstimateTab({
   status?: string
 }) {
   const { data, isPending, isError } = useMle(runId, status)
+  // An IF2 run streams each chain's search, so until camdl has evaluated every
+  // chain its current estimates are shown from the traces.
+  const if2InProgress =
+    data?.algorithm === 'if2' && data.n_restarts < (data.n_expected ?? Infinity)
+  const progress = useIf2Progress(runId, if2InProgress, status)
+  const showProgress = if2InProgress && (progress.data?.chains.length ?? 0) > 0
 
   return (
     <div className="max-w-4xl">
@@ -39,7 +46,9 @@ export function EstimateTab({
           />
         )}
 
-        {data && data.provisional && data.n_restarts === 0 && data.loglik == null && (
+        {showProgress && <If2CurrentEstimates progress={progress.data!} mle={data} />}
+
+        {data && data.provisional && data.n_restarts === 0 && data.loglik == null && !showProgress && (
           <>
             <MleRunNotes data={data} status={status} />
             <MutedNotice

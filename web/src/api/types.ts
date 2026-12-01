@@ -77,6 +77,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/{run_id}/if2-progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get If2 Progress
+         * @description A running IF2 fit's current estimates, from each chain's streamed
+         *     trace: its latest parameter values, and its perturbed log-likelihood over
+         *     its last :data:`IF2_RECENT_WINDOW` iterations, chains ranked leader first.
+         *     camdl's clean evaluation of each chain replaces this when the chain ends
+         *     (``/mle``).
+         */
+        get: operations["get_if2_progress_api_runs__run_id__if2_progress_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/runs/{run_id}/mle": {
         parameters: {
             query?: never;
@@ -1103,6 +1127,54 @@ export interface components {
              * @default none
              */
             severity: string;
+        };
+        /**
+         * If2ChainProgress
+         * @description Where one IF2 chain's search is now, from its streamed
+         *     ``parameter_traces.tsv``. The log-likelihood is the perturbed in-run value
+         *     (``if2_perturbed_loglik``), biased low and noisy, not camdl's clean
+         *     evaluation of the chain.
+         */
+        If2ChainProgress: {
+            /** Chain */
+            chain: number;
+            /** Iteration */
+            iteration: number;
+            /** Recent Mean */
+            recent_mean?: number | null;
+            /** Recent Sd */
+            recent_sd?: number | null;
+            /**
+             * Recent N
+             * @default 0
+             */
+            recent_n: number;
+            /** Behind Leader */
+            behind_leader?: number | null;
+            /**
+             * Estimates
+             * @default {}
+             */
+            estimates: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * If2ProgressResponse
+         * @description A running IF2 fit's current estimates: one row per chain, ranked by
+         *     recent perturbed log-likelihood, leader first.
+         */
+        If2ProgressResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Window */
+            window: number;
+            /** N Iterations */
+            n_iterations?: number | null;
+            /** Params */
+            params: string[];
+            /** Chains */
+            chains: components["schemas"]["If2ChainProgress"][];
         };
         /**
          * LeafRowModel
@@ -2869,6 +2941,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_if2_progress_api_runs__run_id__if2_progress_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["If2ProgressResponse"];
                 };
             };
             /** @description Validation Error */
