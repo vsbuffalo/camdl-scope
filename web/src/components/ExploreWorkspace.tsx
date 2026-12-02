@@ -235,9 +235,17 @@ function ResultsTabs({
       {capabilities.diagnostics && (
         <TabsContent value="diagnostics">
           {isIf2 ? (
-            <If2DiagnosticsTab runId={run.run_id} status={run.status} />
+            <If2DiagnosticsTab
+              runId={run.run_id}
+              status={run.status}
+              calendar={detail.data?.calendar}
+            />
           ) : (
-            <DiagnosticsTab runId={run.run_id} {...chainProps} />
+            <DiagnosticsTab
+              runId={run.run_id}
+              calendar={detail.data?.calendar}
+              {...chainProps}
+            />
           )}
         </TabsContent>
       )}

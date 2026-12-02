@@ -1700,6 +1700,107 @@ export interface components {
             /** Series */
             series: components["schemas"]["TraceSeries"][];
         };
+        /** FilterEssPointModel */
+        FilterEssPointModel: {
+            /** Obs */
+            obs: number;
+            /** Time */
+            time: number;
+            /** Ess Mean */
+            ess_mean: number;
+            /** Ess Min */
+            ess_min: number;
+            /** N Sweeps */
+            n_sweeps: number;
+            /**
+             * Active Streams
+             * @default []
+             */
+            active_streams: string[];
+        };
+        /** FilterEssSeriesModel */
+        FilterEssSeriesModel: {
+            /**
+             * Pooled
+             * @default []
+             */
+            pooled: components["schemas"]["FilterEssPointModel"][];
+            /**
+             * Per Chain
+             * @default {}
+             */
+            per_chain: {
+                [key: string]: components["schemas"]["FilterEssPointModel"][];
+            };
+        };
+        /** FilterEssModel */
+        FilterEssModel: {
+            /** N Particles */
+            n_particles?: number | null;
+            /** Starved Fraction */
+            starved_fraction?: number | null;
+            /** Starved Below */
+            starved_below?: number | null;
+            /** Low Quantile */
+            low_quantile?: number | null;
+            /**
+             * N Obs
+             * @default 0
+             */
+            n_obs: number;
+            /** N Starved */
+            n_starved?: number | null;
+            /** Mean Min */
+            mean_min?: number | null;
+            /** Mean Low */
+            mean_low?: number | null;
+            /** Mean Median */
+            mean_median?: number | null;
+            /** N Sweeps */
+            n_sweeps?: number | null;
+            /** N Chains */
+            n_chains?: number | null;
+            /**
+             * Pooled
+             * @default []
+             */
+            pooled: components["schemas"]["FilterEssPointModel"][];
+            /**
+             * Per Chain
+             * @default {}
+             */
+            per_chain: {
+                [key: string]: components["schemas"]["FilterEssPointModel"][];
+            };
+            /**
+             * Worst
+             * @default []
+             */
+            worst: components["schemas"]["FilterEssPointModel"][];
+            /**
+             * Stream Ess Mode
+             * @default none
+             * @enum {string}
+             */
+            stream_ess_mode: "none" | "schedule_only" | "per_stream";
+            /**
+             * Streams
+             * @default []
+             */
+            streams: string[];
+            /**
+             * By Stream
+             * @default {}
+             */
+            by_stream: {
+                [key: string]: components["schemas"]["FilterEssSeriesModel"];
+            };
+            /**
+             * Chains Filtered
+             * @default false
+             */
+            chains_filtered: boolean;
+        };
         /**
          * ParticleHealthModel
          * @description Filter health for whichever sampler ran.
@@ -1748,6 +1849,7 @@ export interface components {
             ess_mean_by_chain: {
                 [key: string]: number;
             };
+            filter_ess?: components["schemas"]["FilterEssModel"] | null;
         };
         /**
          * PosteriorResponse

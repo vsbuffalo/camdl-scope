@@ -19,6 +19,7 @@ import { Card } from '@/components/ui/card'
 import { TargetDecomposition } from '@/components/TargetDecomposition'
 import { CrossChainMatrix } from '@/components/CrossChainMatrix'
 import { ParticleHealth, fmtFraction } from '@/components/ParticleHealth'
+import type { Calendar } from '@/lib/calendar'
 import { fmtEss, fmtRhat, fmtTick, fmtValue } from '@/lib/format'
 import {
   statusChipClasses,
@@ -725,6 +726,7 @@ function ParamTable({
  */
 export function DiagnosticsTab({
   runId,
+  calendar,
   chainIds,
   excludedChains,
   onToggleChain,
@@ -735,7 +737,7 @@ export function DiagnosticsTab({
   warmupPct,
   onWarmupPct,
   warmupDeclaredPct,
-}: { runId: string } & ChainControls) {
+}: { runId: string; calendar?: Calendar | null } & ChainControls) {
   const chains = includedChains({ chainIds, excludedChains })
   const { data, isPending, isError, isPlaceholderData } = useDiagnostics(
     runId,
@@ -859,7 +861,7 @@ export function DiagnosticsTab({
         {data?.particle_health && (
           <>
             <SectionLabel>particle health</SectionLabel>
-            <ParticleHealth health={data.particle_health} />
+            <ParticleHealth health={data.particle_health} calendar={calendar} />
           </>
         )}
 

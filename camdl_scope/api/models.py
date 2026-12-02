@@ -949,6 +949,50 @@ class HealthStatRow(BaseModel):
     severity: str = "none"  # none | ok | warn
 
 
+class FilterEssPointModel(BaseModel):
+    """One observation step's filter ESS across retained sweeps."""
+
+    obs: int
+    time: float
+    ess_mean: float
+    ess_min: float
+    n_sweeps: int
+    #: Observed stream names active at this time stop (populated in
+    #: ``schedule_only`` mode from ``observed/<stream>.tsv``).
+    active_streams: list[str] = []
+
+
+class FilterEssSeriesModel(BaseModel):
+    """Pooled + per-chain filter ESS series for one stream."""
+
+    pooled: list[FilterEssPointModel] = []
+    per_chain: dict[str, list[FilterEssPointModel]] = {}
+
+
+class FilterEssModel(BaseModel):
+    """Time-indexed particle-filter ESS profile from ``filter_ess.tsv`` +
+    camdl's persisted ``filter_ess`` summary block."""
+
+    n_particles: int | None = None
+    starved_fraction: float | None = None
+    starved_below: float | None = None
+    low_quantile: float | None = None
+    n_obs: int = 0
+    n_starved: int | None = None
+    mean_min: float | None = None
+    mean_low: float | None = None
+    mean_median: float | None = None
+    n_sweeps: int | None = None
+    n_chains: int | None = None
+    pooled: list[FilterEssPointModel] = []
+    per_chain: dict[str, list[FilterEssPointModel]] = {}
+    worst: list[FilterEssPointModel] = []
+    stream_ess_mode: Literal["none", "schedule_only", "per_stream"] = "none"
+    streams: list[str] = []
+    by_stream: dict[str, FilterEssSeriesModel] = {}
+    chains_filtered: bool = False
+
+
 class ParticleHealthModel(BaseModel):
     """Filter health for whichever sampler ran.
 
@@ -969,6 +1013,7 @@ class ParticleHealthModel(BaseModel):
     longest_stall_by_chain: dict[str, int] = {}
     ess_min_by_chain: dict[str, float] = {}
     ess_mean_by_chain: dict[str, float] = {}
+    filter_ess: FilterEssModel | None = None
 
 
 class ParamDiagnostic(BaseModel):

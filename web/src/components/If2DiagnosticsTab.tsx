@@ -23,6 +23,7 @@ import { ParticleHealth } from '@/components/ParticleHealth'
 import { ForestSkeleton, MutedNotice } from '@/components/States'
 import { Tex } from '@/components/Tex'
 import { Card } from '@/components/ui/card'
+import type { Calendar } from '@/lib/calendar'
 import { statusChipClasses, statusTextClass } from '@/lib/convergence'
 import { fmtRhat, fmtValue } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -710,9 +711,11 @@ function DtCheckSection({ dtCheck }: { dtCheck: DtCheckModel }) {
 export function If2DiagnosticsTab({
   runId,
   status,
+  calendar,
 }: {
   runId: string
   status?: string
+  calendar?: Calendar | null
 }) {
   const { data, isPending, isError, isPlaceholderData } = useIf2Diagnostics(
     runId,
@@ -754,7 +757,7 @@ export function If2DiagnosticsTab({
             {data.particle_health && (
               <div className="border-t border-hairline">
                 <SectionLabel>particle health</SectionLabel>
-                <ParticleHealth health={data.particle_health} />
+                <ParticleHealth health={data.particle_health} calendar={calendar} />
               </div>
             )}
 

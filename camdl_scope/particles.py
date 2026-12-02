@@ -47,6 +47,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import filter_ess as filter_ess_mod
 from . import if2
 from .state import RunState
 
@@ -97,6 +98,9 @@ class ParticleHealth:
     ess_min_by_chain: dict[int, float] = field(default_factory=dict)
     #: Per-chain mean particle-filter ESS at clean-eval (IF2).
     ess_mean_by_chain: dict[int, float] = field(default_factory=dict)
+    #: Time-indexed particle-filter ESS profile from ``filter_ess.tsv`` +
+    #: summary ``filter_ess`` block (PGAS today; IF2/PMMH when emitted).
+    filter_ess: filter_ess_mod.FilterEssProfile | None = None
 
 
 def _pool(rs: RunState, col: str, cutoff: int) -> np.ndarray:
@@ -142,7 +146,26 @@ def _mean_or_none(a: np.ndarray) -> float | None:
     return float(a.mean()) if a.size else None
 
 
-def _pgas(rs: RunState, cutoff: int, particles: int | None) -> ParticleHealth:
+def _read_filter_ess(
+    rs: RunState,
+    *,
+    selected_chains: set[int] | None,
+) -> filter_ess_mod.FilterEssProfile | None:
+    leaf_raw = getattr(rs.meta, "leaf_dir", None)
+    if leaf_raw is None:
+        return None
+    return filter_ess_mod.read_filter_ess(
+        Path(leaf_raw), selected_chains=selected_chains
+    )
+
+
+def _pgas(
+    rs: RunState,
+    cutoff: int,
+    particles: int | None,
+    *,
+    selected_chains: set[int] | None = None,
+) -> ParticleHealth:
     renewal = _pool(rs, "trajectory_renewal", cutoff)
     as_accept = _pool(rs, "as_accept", cutoff)
     as_opp = _pool(rs, "as_opportunity", cutoff)
@@ -232,18 +255,31 @@ def _pgas(rs: RunState, cutoff: int, particles: int | None) -> ParticleHealth:
     if all(b.size for b in bins):
         profile = [float(b.mean()) for b in bins]
 
+    fe = _read_filter_ess(rs, selected_chains=selected_chains)
+
     return ParticleHealth(
         method="pgas",
-        available=bool(stats or profile),
-        reason=None if (stats or profile) else "this PGAS stage wrote no filter diagnostics.",
-        particles=particles,
+        available=bool(stats or profile or fe is not None),
+        reason=(
+            None
+            if (stats or profile or fe is not None)
+            else "this PGAS stage wrote no filter diagnostics."
+        ),
+        particles=particles if particles is not None else (fe.n_particles if fe else None),
         stats=stats,
         renewal_profile=profile,
         renewal_by_chain=_per_chain_mean(rs, "trajectory_renewal", cutoff),
+        filter_ess=fe,
     )
 
 
-def _pmmh(rs: RunState, cutoff: int, particles: int | None) -> ParticleHealth:
+def _pmmh(
+    rs: RunState,
+    cutoff: int,
+    particles: int | None,
+    *,
+    selected_chains: set[int] | None = None,
+) -> ParticleHealth:
     acc = _pool(rs, "accepted", cutoff)
     stats: list[HealthStat] = []
     stalls: dict[int, int] = {}
@@ -303,13 +339,20 @@ def _pmmh(rs: RunState, cutoff: int, particles: int | None) -> ParticleHealth:
             )
         )
 
+    fe = _read_filter_ess(rs, selected_chains=selected_chains)
+
     return ParticleHealth(
         method="pmmh",
-        available=bool(stats),
-        reason=None if stats else "this PMMH stage wrote no acceptance column.",
-        particles=particles,
+        available=bool(stats or fe is not None),
+        reason=(
+            None
+            if (stats or fe is not None)
+            else "this PMMH stage wrote no acceptance column."
+        ),
+        particles=particles if particles is not None else (fe.n_particles if fe else None),
         stats=stats,
         longest_stall_by_chain=stalls,
+        filter_ess=fe,
     )
 
 
@@ -336,7 +379,12 @@ def _opt_int(x: object) -> int | None:
     return None
 
 
-def _if2(rs: RunState, particles: int | None) -> ParticleHealth:
+def _if2(
+    rs: RunState,
+    particles: int | None,
+    *,
+    selected_chains: set[int] | None = None,
+) -> ParticleHealth:
     leaf_raw = getattr(rs.meta, "leaf_dir", None)
     leaf_dir = Path(leaf_raw) if leaf_raw is not None else None
 
@@ -498,22 +546,34 @@ def _if2(rs: RunState, particles: int | None) -> ParticleHealth:
             )
         )
 
+    fe = _read_filter_ess(rs, selected_chains=selected_chains)
+
     return ParticleHealth(
         method="if2",
-        available=bool(stats),
+        available=bool(stats or fe is not None),
         reason=(
             None
-            if evals
+            if (evals or fe is not None)
             else "IF2 particle filter ESS is written when clean-eval finishes at the end of the run."
         ),
-        particles=particles if particles is not None else eval_particles,
+        particles=(
+            particles
+            if particles is not None
+            else (eval_particles if eval_particles is not None else (fe.n_particles if fe else None))
+        ),
         stats=stats,
         ess_min_by_chain=ess_min_by_chain,
         ess_mean_by_chain=ess_mean_by_chain,
+        filter_ess=fe,
     )
 
 
-def particle_health(rs: RunState, cutoff: int) -> ParticleHealth:
+def particle_health(
+    rs: RunState,
+    cutoff: int,
+    *,
+    selected_chains: set[int] | None = None,
+) -> ParticleHealth:
     """Filter health for whichever sampler ran, or a stated reason there is none."""
     meta = rs.meta
     algo = (getattr(meta, "algorithm", "") or "").lower()
@@ -526,13 +586,13 @@ def particle_health(rs: RunState, cutoff: int) -> ParticleHealth:
     )
 
     if algo == "pgas":
-        return _pgas(rs, cutoff, particles)
+        return _pgas(rs, cutoff, particles, selected_chains=selected_chains)
     # camdl's `mh` shares PMMH's chain machinery but scores the deterministic
     # ODE likelihood, so it has no particle filter to report on.
     if algo == "pmmh":
-        return _pmmh(rs, cutoff, particles)
+        return _pmmh(rs, cutoff, particles, selected_chains=selected_chains)
     if algo == "if2":
-        return _if2(rs, particles)
+        return _if2(rs, particles, selected_chains=selected_chains)
     return ParticleHealth(
         method=algo,
         available=False,

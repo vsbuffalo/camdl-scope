@@ -24,6 +24,8 @@
  * (camdl's `LowESSAtMLE` finding grades it, so numbers stay ungraded here).
  */
 import type { DiagnosticsResponse } from '@/api/client'
+import { FilterEssProfile } from '@/components/FilterEssProfile'
+import type { Calendar } from '@/lib/calendar'
 import { cn } from '@/lib/utils'
 
 type Health = NonNullable<DiagnosticsResponse['particle_health']>
@@ -94,7 +96,13 @@ function RenewalProfile({ profile }: { profile: number[] }) {
   )
 }
 
-export function ParticleHealth({ health }: { health: Health }) {
+export function ParticleHealth({
+  health,
+  calendar,
+}: {
+  health: Health
+  calendar?: Calendar | null
+}) {
   if (!health.available) {
     return (
       <p className="px-3 py-2 font-mono text-[10px] leading-relaxed text-muted">
@@ -269,6 +277,9 @@ export function ParticleHealth({ health }: { health: Health }) {
             inflates clean-eval Monte Carlo SE and risks particle starvation.
           </p>
         </div>
+      )}
+      {health.filter_ess && (
+        <FilterEssProfile profile={health.filter_ess} calendar={calendar} />
       )}
     </div>
   )

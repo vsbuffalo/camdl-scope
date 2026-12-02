@@ -126,6 +126,9 @@ from .models import (
     TargetDecompositionModel,
     TargetTermRow,
     CrossChainCompatModel,
+    FilterEssModel,
+    FilterEssPointModel,
+    FilterEssSeriesModel,
     HealthStatRow,
     LeafRowModel,
     ParticleHealthModel,
@@ -278,11 +281,66 @@ def _camdl_findings(summary: ChainSummary | None) -> list[FindingGroup]:
     ]
 
 
-def _particle_health(rs: RunState, cutoff: int) -> ParticleHealthModel:
+def _filter_ess_point(pt: object) -> FilterEssPointModel:
+    return FilterEssPointModel(
+        obs=pt.obs,  # type: ignore[attr-defined]
+        time=float(pt.time),  # type: ignore[attr-defined]
+        ess_mean=float(pt.ess_mean),  # type: ignore[attr-defined]
+        ess_min=float(pt.ess_min),  # type: ignore[attr-defined]
+        n_sweeps=int(pt.n_sweeps),  # type: ignore[attr-defined]
+        active_streams=list(pt.active_streams),  # type: ignore[attr-defined]
+    )
+
+
+def _filter_ess_model(fe: object | None) -> FilterEssModel | None:
+    if fe is None:
+        return None
+    return FilterEssModel(
+        n_particles=fe.n_particles,  # type: ignore[attr-defined]
+        starved_fraction=fe.starved_fraction,  # type: ignore[attr-defined]
+        starved_below=fe.starved_below,  # type: ignore[attr-defined]
+        low_quantile=fe.low_quantile,  # type: ignore[attr-defined]
+        n_obs=fe.n_obs,  # type: ignore[attr-defined]
+        n_starved=fe.n_starved,  # type: ignore[attr-defined]
+        mean_min=fe.mean_min,  # type: ignore[attr-defined]
+        mean_low=fe.mean_low,  # type: ignore[attr-defined]
+        mean_median=fe.mean_median,  # type: ignore[attr-defined]
+        n_sweeps=fe.n_sweeps,  # type: ignore[attr-defined]
+        n_chains=fe.n_chains,  # type: ignore[attr-defined]
+        pooled=[_filter_ess_point(p) for p in fe.pooled],  # type: ignore[attr-defined]
+        per_chain={
+            str(cid): [_filter_ess_point(p) for p in pts]
+            for cid, pts in fe.per_chain.items()  # type: ignore[attr-defined]
+        },
+        worst=[_filter_ess_point(p) for p in fe.worst],  # type: ignore[attr-defined]
+        stream_ess_mode=fe.stream_ess_mode,  # type: ignore[attr-defined]
+        streams=list(fe.streams),  # type: ignore[attr-defined]
+        by_stream={
+            sname: FilterEssSeriesModel(
+                pooled=[_filter_ess_point(p) for p in series.pooled],
+                per_chain={
+                    str(cid): [_filter_ess_point(p) for p in pts]
+                    for cid, pts in series.per_chain.items()
+                },
+            )
+            for sname, series in fe.by_stream.items()  # type: ignore[attr-defined]
+        },
+        chains_filtered=bool(fe.chains_filtered),  # type: ignore[attr-defined]
+    )
+
+
+def _particle_health(
+    rs: RunState,
+    cutoff: int,
+    *,
+    selected_chains: set[int] | None = None,
+) -> ParticleHealthModel:
     """Project filter health. Chain-keyed maps go out with string keys, since
     JSON object keys are strings and a numeric key would round-trip as one
     anyway."""
-    h = particles_mod.particle_health(rs, cutoff)
+    h = particles_mod.particle_health(
+        rs, cutoff, selected_chains=selected_chains
+    )
     return ParticleHealthModel(
         method=h.method,
         available=h.available,
@@ -300,6 +358,7 @@ def _particle_health(rs: RunState, cutoff: int) -> ParticleHealthModel:
         longest_stall_by_chain={str(k): v for k, v in h.longest_stall_by_chain.items()},
         ess_min_by_chain={str(k): float(v) for k, v in h.ess_min_by_chain.items() if np.isfinite(v)},
         ess_mean_by_chain={str(k): float(v) for k, v in h.ess_mean_by_chain.items() if np.isfinite(v)},
+        filter_ess=_filter_ess_model(h.filter_ess),
     )
 
 
@@ -2006,7 +2065,11 @@ def get_diagnostics(
         n_chains_dead=len(dead), dead_chain_ids=dead,
         decomposition=_decomposition(rs, cutoff),
         cross_chain=_cross_chain(meta),
-        particle_health=_particle_health(rs, cutoff),
+        particle_health=_particle_health(
+            rs,
+            cutoff,
+            selected_chains=set(rs.chains.keys()) if filtered else None,
+        ),
         ess_unreportable=ess_missing,
         # camdl's v2 summary carries no stage name; the method names the verdict.
         stage=(
