@@ -18,6 +18,10 @@
  * over-estimated log-likelihood is accepted and nothing beats it. A healthy
  * average acceptance can hide one long stall, so the longest run of rejections
  * is reported beside the rate.
+ *
+ * IF2 scores each chain's final θ̂ with a clean particle filter; per-chain min
+ * and mean ESS surface weight collapse that inflates clean-eval Monte Carlo SE
+ * (camdl's `LowESSAtMLE` finding grades it, so numbers stay ungraded here).
  */
 import type { DiagnosticsResponse } from '@/api/client'
 import { cn } from '@/lib/utils'
@@ -100,6 +104,11 @@ export function ParticleHealth({ health }: { health: Health }) {
   }
   const chainRenewal = Object.entries(health.renewal_by_chain ?? {})
   const stalls = Object.entries(health.longest_stall_by_chain ?? {})
+  const essMin = health.ess_min_by_chain ?? {}
+  const essMean = health.ess_mean_by_chain ?? {}
+  const essChains = Array.from(
+    new Set([...Object.keys(essMin), ...Object.keys(essMean)]),
+  ).sort((a, b) => Number(a) - Number(b))
 
   return (
     <div className="flex flex-col gap-3 px-3 py-2">
@@ -216,6 +225,48 @@ export function ParticleHealth({ health }: { health: Health }) {
           <p className="mt-1 font-mono text-[10px] text-muted">
             Consecutive rejected proposals. A long stall is estimator variance,
             not a tuning problem — the fix is more particles, not more sweeps.
+          </p>
+        </div>
+      )}
+
+      {essChains.length > 0 && (
+        <div className="border-t border-hairline pt-2">
+          <div className="mb-1 font-mono text-[10px] uppercase tracking-wider text-faint">
+            ESS by chain
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {essChains.map((cid) => {
+              const minV = essMin[cid]
+              const meanV = essMean[cid]
+              return (
+                <span key={cid} className="font-mono text-[10px]">
+                  <span className="text-faint">c{cid}:</span>{' '}
+                  {minV != null && (
+                    <>
+                      <span className="text-faint">min</span>{' '}
+                      <span className="tabular-nums text-body">
+                        {fmt(minV, '')}
+                      </span>
+                    </>
+                  )}
+                  {minV != null && meanV != null && (
+                    <span className="text-faint"> / </span>
+                  )}
+                  {meanV != null && (
+                    <>
+                      <span className="text-faint">mean</span>{' '}
+                      <span className="tabular-nums text-body">
+                        {fmt(meanV, '')}
+                      </span>
+                    </>
+                  )}
+                </span>
+              )
+            })}
+          </div>
+          <p className="mt-1 font-mono text-[10px] text-muted">
+            Clean-eval particle filter ESS per chain — low ESS on any chain
+            inflates clean-eval Monte Carlo SE and risks particle starvation.
           </p>
         </div>
       )}

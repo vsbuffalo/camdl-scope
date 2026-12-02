@@ -767,3 +767,367 @@ def test_diagnostics_say_which_rhat_and_ess_they_are(client):
     """The table's R-hat / ESS head depends on it (camdl-scope#7)."""
     body = client.get(f"/api/runs/{RUN_DIR}/diagnostics").json()
     assert body["stats_vintage"] == "rank_bulk"
+
+
+# --- Fit families, capabilities, enriched MLE, and IF2 diagnostics -----------
+
+
+def test_fit_family_and_capabilities_across_families(tmp_path, monkeypatch):
+    """/api/runs and /api/runs/{id} expose `fit_family` and `capabilities` for
+    posterior, IF2 (with and without predictions), and NLopt runs."""
+    from tests.storekit import StoreKit
+
+    kit = StoreKit.create(tmp_path / "store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    from camdl_scope.api.app import app
+
+    c = TestClient(app)
+
+    # 1. Posterior (pgas)
+    p_post = kit.problem(name="fam-post")
+    kit.fit_run(p_post, algorithm="pgas", method={"backend": "chain_binomial", "chains": 2})
+
+    # 2. IF2 without predictions
+    p_if2_plain = kit.problem(name="fam-if2-plain")
+    kit.fit_run(p_if2_plain, algorithm="if2", method={"backend": "chain_binomial", "chains": 2})
+
+    # 3. IF2 with predictions
+    p_if2_pred = kit.problem(name="fam-if2-pred")
+    leaf_pred = kit.fit_run(
+        p_if2_pred, algorithm="if2", method={"backend": "chain_binomial", "chains": 2},
+    )
+    pdir = kit.prediction(leaf_pred, requests="free_forward")
+    pred_tsv = pdir / "predictive" / "cases.tsv"
+    pred_tsv.parent.mkdir(parents=True, exist_ok=True)
+    pred_tsv.write_text("time\tq05\tq25\tq50\tq75\tq95\n0\t1\t2\t3\t4\t5\n")
+
+    # 4. NLopt optimizer
+    p_opt = kit.problem(name="fam-opt")
+    kit.fit_run(p_opt, algorithm="nl-sbplx", method={"backend": "ode", "chains": 2})
+
+    by_id = {r["run_id"]: r for r in c.get("/api/runs").json()}
+
+    assert by_id["fam-post"]["fit_family"] == "posterior"
+    assert by_id["fam-post"]["capabilities"] == {
+        "posterior": True, "prior": True, "estimate": False, "starts": False,
+        "traces": True, "pair": True, "diagnostics": True,
+        "predictive": True, "quantities": False, "model": True,
+    }
+
+    assert by_id["fam-if2-plain"]["fit_family"] == "if2"
+    assert by_id["fam-if2-plain"]["capabilities"] == {
+        "posterior": False, "prior": False, "estimate": True, "starts": True,
+        "traces": True, "pair": True, "diagnostics": True,
+        "predictive": False, "quantities": False, "model": True,
+    }
+
+    assert by_id["fam-if2-pred"]["fit_family"] == "if2"
+    assert by_id["fam-if2-pred"]["capabilities"]["predictive"] is True
+
+    assert by_id["fam-opt"]["fit_family"] == "optimizer"
+    assert by_id["fam-opt"]["capabilities"] == {
+        "posterior": False, "prior": False, "estimate": True, "starts": True,
+        "traces": False, "pair": False, "diagnostics": False,
+        "predictive": False, "quantities": False, "model": True,
+    }
+
+    # Detail endpoint agrees with the summary for every family.
+    for rid in ("fam-post", "fam-if2-plain", "fam-if2-pred", "fam-opt"):
+        detail = c.get(f"/api/runs/{rid}").json()
+        assert detail["fit_family"] == by_id[rid]["fit_family"]
+        assert detail["capabilities"] == by_id[rid]["capabilities"]
+
+
+def test_mle_endpoint_returns_enriched_if2_telemetry_and_at_bound(tmp_path, monkeypatch):
+    """/api/runs/{id}/mle carries clean-eval SE, ESS, eval_particles, and at_bound."""
+    from tests.storekit import StoreKit
+
+    kit = StoreKit.create(tmp_path / "store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    from camdl_scope.api.app import app
+
+    c = TestClient(app)
+    prob = kit.problem(name="if2-mle-enriched")
+    leaf = kit.fit_run(
+        prob,
+        algorithm="if2",
+        method={"backend": "chain_binomial", "chains": 2, "iterations": 50},
+        estimated=["beta", "gamma"],
+        meta={
+            "resolved_priors": [
+                {"param": "beta", "source": "fit_toml", "prior": {"flat": {}}, "bounds": [0.05, 1.0]},
+                {"param": "gamma", "source": "fit_toml", "prior": {"flat": {}}, "bounds": [0.1, 0.5]},
+            ],
+        },
+        fit_toml=(
+            "[estimate.beta]\nbounds = [0.05, 1.0]\n"
+            "[estimate.gamma]\nbounds = [0.1, 0.5]\n"
+        ),
+    )
+    (leaf / "mle_params.toml").write_text(
+        "beta = 0.35\n"
+        "gamma = 0.1\n"  # pinned at lower bound 0.1
+        "\n"
+        "[provenance]\n"
+        "log_likelihood = -178.2\n"
+        "loglik_sd = 0.45\n"
+        "n_particles = 4000\n"
+        "ess_mean = 420.5\n"
+        "ess_min = 85.2\n"
+    )
+    (leaf / "chain_evaluations.tsv").write_text(
+        "# camdl 0.9.0\n"
+        "chain\tloglik\tse\tess_mean\tess_min\tess_min_step\tn_neg_inf_incr\tbeta\tgamma\n"
+        "0\t-180.4\t0.62\t390.1\t60.4\t-1\t2\t0.31\t0.14\n"
+        "1\t-178.2\t0.45\t420.5\t85.2\t14\t0\t0.35\t0.10\n"
+    )
+
+    r = c.get("/api/runs/if2-mle-enriched/mle")
+    assert r.status_code == 200
+    body = r.json()
+
+    assert body["loglik"] == pytest.approx(-178.2)
+    assert body["loglik_sd"] == pytest.approx(0.45)
+    assert body["eval_particles"] == 4000
+    assert body["ess_mean"] == pytest.approx(420.5)
+    assert body["ess_min"] == pytest.approx(85.2)
+
+    params = {p["name"]: p for p in body["params"]}
+    assert params["beta"]["at_bound"] is False
+    assert params["gamma"]["at_bound"] is True
+
+    restarts = {row["chain"]: row for row in body["restarts"]}
+    assert restarts[1]["se"] == pytest.approx(0.45)
+    assert restarts[1]["ess_mean"] == pytest.approx(420.5)
+    assert restarts[1]["ess_min"] == pytest.approx(85.2)
+    assert restarts[1]["ess_min_step"] == 14
+    assert restarts[1]["n_neg_inf_incr"] == 0
+    # Negative sentinel (-1) becomes null on the wire.
+    assert restarts[0]["ess_min_step"] is None
+    assert restarts[0]["n_neg_inf_incr"] == 2
+
+
+def test_if2_diagnostics_finished_leaf(tmp_path, monkeypatch):
+    """/api/runs/{id}/if2-diagnostics projects fit_state, summary, findings,
+    chain_evals, particle_health, dt_check, and cooling cleanly with no NaNs."""
+    import json as _json
+    from tests.storekit import StoreKit, events_jsonl
+
+    kit = StoreKit.create(tmp_path / "store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    from camdl_scope.api.app import app
+
+    c = TestClient(app)
+    prob = kit.problem(name="if2-diag-full")
+    leaf = kit.fit_run(
+        prob,
+        algorithm="if2",
+        method={"backend": "chain_binomial", "chains": 2, "iterations": 50},
+        estimated=["beta", "gamma", "I0"],
+        meta={
+            "resolved_priors": [
+                {"param": "beta", "source": "fit_toml", "prior": {"flat": {}}, "bounds": [0.05, 1.0]},
+                {"param": "gamma", "source": "fit_toml", "prior": {"flat": {}}, "bounds": [0.1, 0.5]},
+                {"param": "I0", "source": "fit_toml", "prior": {"flat": {}}, "bounds": [1.0, 100.0]},
+            ],
+        },
+        fit_toml=(
+            "[estimate.beta]\nbounds = [0.05, 1.0]\n"
+            "[estimate.gamma]\nbounds = [0.1, 0.5]\n"
+            "[estimate.I0]\nbounds = [1.0, 100.0]\n"
+        ),
+    )
+    (leaf / "diagnostics.tsv").write_text(
+        "# camdl 0.9.0\n"
+        "chain\titeration\tloglik\tif2_perturbed_loglik\n"
+        "0\t0\t-210.50\t-225.00\n"
+        "0\t10\t-195.25\t-205.00\n"
+        "0\t49\t-180.40\t-185.90\n"
+        "1\t0\t-212.00\t-226.00\n"
+        "1\t10\t-190.00\t-198.00\n"
+        "1\t49\t-178.20\t-181.70\n"
+    )
+    (leaf / "chain_evaluations.tsv").write_text(
+        "# camdl 0.9.0\n"
+        "chain\tloglik\tse\tess_mean\tess_min\tess_min_step\tn_neg_inf_incr\tbeta\tgamma\tI0\n"
+        "1\t-178.2\t0.45\t420.5\t85.2\t14\t0\t0.35\t0.10\t10.0\n"
+        "0\t-180.4\t0.62\t390.1\t60.4\t0\t2\t0.31\t0.14\t18.5\n"
+    )
+    (leaf / "mle_params.toml").write_text(
+        "beta = 0.35\n"
+        "gamma = 0.10\n"
+        "I0 = 10.0\n"
+        "\n"
+        "[provenance]\n"
+        "log_likelihood = -178.2\n"
+        "loglik_sd = 0.45\n"
+        "n_particles = 4000\n"
+        "ess_mean = 420.5\n"
+        "ess_min = 85.2\n"
+        "chain = 1\n"
+    )
+    (leaf / "fit_state.toml").write_text(
+        'schema = "camdl.fit-state/1"\n'
+        'method = "if2"\n'
+        "seed = 1\n"
+        "best_loglik = -178.2\n"
+        "best_chain = 1\n"
+        "n_chains = 2\n"
+        "n_good_chains = 2\n"
+        'initial_state_params = ["I0"]\n'
+        "chain_eval_ids = [0, 1]\n"
+        "chain_eval_logliks = [-180.4, -178.2]\n"
+        "chain_eval_ses = [0.62, 0.45]\n"
+        'chain_init_source = "prior"\n'
+        'chain_starts_kind = "dispersed"\n'
+        "\n"
+        "[tail_chain_agreement]\n"
+        "beta = 1.004\n"
+        "gamma = nan\n"
+        "I0 = 1.18\n"
+        "\n"
+        "[resolved_gate]\n"
+        "a_thresh = 1.01\n"
+        "decibans_thresh = 30.0\n"
+        "\n"
+        "[resolved_loglik_eval]\n"
+        "n_particles = 4000\n"
+        "n_replicates = 8\n"
+        'combine = "log_mean_exp"\n'
+        "\n"
+        "[dt_check]\n"
+        'verdict = "marginal"\n'
+        "leg1_delta_nats = -0.35\n"
+        "leg2_delta_nats = -2.40\n"
+        "threshold_nats = 2.0\n"
+        "threshold_se_aware_nats = 2.1\n"
+        "pf_se_inflation = true\n"
+        'notes = "halving stable"\n'
+        "\n"
+        "[[dt_check.ladder]]\n"
+        "dt = 0.25\n"
+        "loglik = -178.2\n"
+        "se = 0.45\n"
+        "\n"
+        "[[dt_check.ladder]]\n"
+        "dt = 0.125\n"
+        "loglik = -178.55\n"
+        "se = 0.50\n"
+    )
+    (leaf / "summary.json").write_text(_json.dumps({
+        "schema": "camdl.fit-run-summary/v1",
+        "report": {
+            "method_result": {
+                "method": "if2",
+                "best_loglik": -178.2,
+                "best_chain": 1,
+                "max_chain_agreement": 1.18,
+                "gate_verdict": "Pass",
+                "ess_at_mle": {"ess_min": 85.2, "ess_mean": 420.5, "ess_min_step": 14},
+                "n_chains": 2,
+                "n_iter": 50,
+            }
+        },
+    }))
+    (leaf / "diagnostics.json").write_text(_json.dumps([
+        {
+            "severity": "warning",
+            "message": "gamma is at its lower bound",
+            "kind": {"type": "param_near_bound", "param": "gamma"},
+        },
+        {
+            "severity": "warning",
+            "message": "Low particle ESS at MLE",
+            "kind": {"type": "low_ess_at_mle"},
+        },
+    ]))
+    (leaf / "events.jsonl").write_text(events_jsonl([{
+        "schema": "camdl.events/v1",
+        "seq": 0,
+        "elapsed": 1.0,
+        "event": "method_report",
+        "outcome": "completed",
+        "report": {
+            "name": "if2",
+            "method": "if2",
+            "verdict": {"kind": "not_applicable"},
+            "gate": {"overall_pass": True},
+        },
+    }]))
+
+    r = c.get("/api/runs/if2-diag-full/if2-diagnostics")
+    assert r.status_code == 200
+    body = r.json()
+
+    assert body["run_id"] == "if2-diag-full"
+    assert body["verdict"]["kind"] == "gate_pass"
+    assert body["verdict"]["status"] == "ok"
+    assert body["gate_verdict"] == "pass"
+    assert body["best_loglik"] == pytest.approx(-178.2)
+    assert body["best_chain"] == 1
+    assert body["n_chains"] == 2
+    assert body["n_good_chains"] == 2
+    assert body["n_iter"] == 50
+    assert body["max_a_hat"] == pytest.approx(1.18)
+    assert body["max_a_hat_dynamics"] == pytest.approx(1.004)
+    assert body["chain_init_source"] == "prior"
+    assert body["chain_starts_kind"] == "dispersed"
+    assert body["resolved_gate"] == {"a_thresh": 1.01, "decibans_thresh": 30.0}
+    assert body["resolved_loglik_eval"] == {
+        "n_particles": 4000, "n_replicates": 8, "combine": "log_mean_exp",
+    }
+
+    finding_kinds = {f["kind"] for f in body["findings"]}
+    assert finding_kinds == {"param_near_bound", "low_ess_at_mle"}
+
+    params = {p["name"]: p for p in body["params"]}
+    assert params["beta"]["a_hat"] == pytest.approx(1.004)
+    assert params["beta"]["a_hat_text"] is None
+    assert params["beta"]["at_bound"] is False
+    assert params["beta"]["is_initial_state"] is False
+    # Non-finite a_hat ships as null + "NaN" text (never bare JSON NaN).
+    assert params["gamma"]["a_hat"] is None
+    assert params["gamma"]["a_hat_text"] == "NaN"
+    assert params["gamma"]["at_bound"] is True
+    assert params["I0"]["is_initial_state"] is True
+
+    assert [e["chain"] for e in body["chain_evals"]] == [0, 1]
+    assert body["chain_evals"][1]["loglik"] == pytest.approx(-178.2)
+    assert body["chain_evals"][1]["ess_min_step"] == 14
+
+    ph = body["particle_health"]
+    assert ph["method"] == "if2"
+    assert ph["available"] is True
+    assert ph["ess_min_by_chain"] == {"0": 60.4, "1": 85.2}
+    assert ph["ess_mean_by_chain"] == {"0": 390.1, "1": 420.5}
+
+    dt = body["dt_check"]
+    assert dt["verdict"] == "marginal"
+    assert dt["pf_se_inflation"] is True
+    assert len(dt["ladder"]) == 2
+    assert dt["ladder"][0]["dt"] == pytest.approx(0.25)
+
+    cooling = body["cooling"]
+    assert cooling["clean_loglik"] == pytest.approx(-178.2)
+    assert cooling["perturbed_loglik"] == pytest.approx(-181.7)
+    assert cooling["bias_nats"] == pytest.approx(3.5)
+    assert cooling["n_clean_evals"] == 3
+
+
+def test_if2_diagnostics_404_for_non_if2_and_unknown(tmp_path, monkeypatch):
+    """/if2-diagnostics returns 404 for posterior, NLopt, and unknown runs."""
+    from tests.storekit import StoreKit
+
+    kit = StoreKit.create(tmp_path / "store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    from camdl_scope.api.app import app
+
+    c = TestClient(app)
+    p_mh = kit.problem(name="only-mh")
+    kit.fit_run(p_mh, algorithm="mh")
+    p_opt = kit.problem(name="only-opt")
+    kit.fit_run(p_opt, algorithm="nl-sbplx")
+
+    assert c.get("/api/runs/does-not-exist/if2-diagnostics").status_code == 404
+    assert c.get("/api/runs/only-mh/if2-diagnostics").status_code == 404
+    assert c.get("/api/runs/only-opt/if2-diagnostics").status_code == 404

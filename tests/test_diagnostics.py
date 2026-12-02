@@ -358,3 +358,52 @@ def test_acceptance_band_prefers_begin_then_finding_then_none(tmp_path):
     _events_begin(leaf, None)
     assert acceptance_band(leaf, []) is None
     assert acceptance_band(leaf, [_band_finding(0.1, 0.4)]) == (0.1, 0.4)
+
+
+def test_tail_arrays_filters_nonfinite_so_arviz_is_not_poisoned():
+    """An early -inf or NaN in one chain's post-warmup tail must be filtered
+    out before stacking so arviz rhat/bulk_ess stay finite rather than NaN."""
+    rng = np.random.default_rng(42)
+    meta = RunMeta(
+        run_id="s", problem_dir=Path("/tmp"), leaf_dir=Path("/tmp"), chain_paths={},
+        model="m", algorithm="pgas", backend=Backend.CHAIN_BINOMIAL,
+        estimated=["R0"], target_sweeps=None, declared_burn_in=None,
+    )
+    rs = RunState(meta=meta)
+    for cid in (0, 1):
+        buf = ChainBuffer(cid=cid, path=Path("/tmp"))
+        buf.iters = np.arange(40, dtype=np.int64)
+        vals = rng.normal(2.0, 0.2, size=40)
+        if cid == 0:
+            vals[0] = float("-inf")
+            vals[1] = float("nan")
+        buf.values = {"R0": vals}
+        rs.chains[cid] = buf
+
+    diag = dmod.compute_diagnostics(rs, warmup=0)
+    p = diag.per_param["R0"]
+    assert np.isfinite(p.rhat)
+    assert np.isfinite(p.bulk_ess)
+    assert np.isfinite(p.tail_ess)
+    assert np.isfinite(p.mcse)
+    assert diag.n_tail == 38  # 40 - 2 non-finite values in chain 0
+
+
+def test_sampler_telemetry_panel_excludes_if2_objective_columns():
+    """IF2's ``loglik`` and ``if2_perturbed_loglik`` are objectives shown in
+    Traces, not sampler-mechanism telemetry."""
+    meta = RunMeta(
+        run_id="s", problem_dir=Path("/tmp"), leaf_dir=Path("/tmp"), chain_paths={},
+        model="m", algorithm="if2", backend=Backend.CHAIN_BINOMIAL,
+        estimated=["R0"], target_sweeps=None, declared_burn_in=None,
+        fit_kind="mle", fit_family="if2",
+    )
+    rs = RunState(meta=meta)
+    buf = ChainBuffer(cid=0, path=Path("/tmp"))
+    buf.iters = np.arange(10, dtype=np.int64)
+    buf.aux = {
+        "loglik": np.full(10, np.nan),
+        "if2_perturbed_loglik": np.linspace(-200.0, -150.0, 10),
+    }
+    rs.chains[0] = buf
+    assert dmod.sampler_panels(rs, warmup=0) == []

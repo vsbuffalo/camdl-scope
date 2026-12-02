@@ -62,6 +62,7 @@ def _tail_arrays(run: RunState, param: str, warmup: int) -> np.ndarray | None:
         mask = buf.iters >= warmup
         vals = src[param][mask]
         # Keep only finite tail (early -inf ll etc. would poison arviz).
+        vals = vals[np.isfinite(vals)]
         per_chain.append(vals)
     if not per_chain:
         return None

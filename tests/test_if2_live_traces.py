@@ -123,3 +123,85 @@ def test_if2_progress_is_only_for_if2_runs(tmp_path, monkeypatch):
     problem = kit.problem(name="mh-only")
     kit.fit_run(problem, algorithm="mh")
     assert _client().get(f"/api/runs/{problem.name}/if2-progress").status_code == 404
+
+
+def test_if2_traces_overlay_clean_loglik_from_diagnostics_tsv(tmp_path, monkeypatch):
+    """When `parameter_traces.tsv` has NA for `loglik`, /traces overlays the
+    periodic clean-PF `loglik` series from `diagnostics.tsv` and applies the
+    same `chains=` and `warmup_pct=` filters."""
+    kit = StoreKit.create(tmp_path / "camdl-store")
+    monkeypatch.setenv("CAMDL_STORE", str(kit.root))
+    problem = kit.problem(name="if2-clean-overlay")
+    leaf = kit.fit_run(
+        problem, algorithm="if2", status="completed",
+        method={"chains": 2, "iterations": ROWS},
+        estimated=PARAMS,
+        fit_toml="[estimate]\n" + "".join(f"{p} = {{}}\n" for p in PARAMS),
+    )
+    for c in range(2):
+        tp = leaf / f"chain_{c}" / "parameter_traces.tsv"
+        tp.parent.mkdir(parents=True)
+        tp.write_text(_trace(c))
+
+    (leaf / "diagnostics.tsv").write_text(
+        "# camdl 0.9.0\n"
+        "chain\titeration\tloglik\tif2_perturbed_loglik\n"
+        "0\t0\t-190.0\t-200.0\n"
+        "0\t10\t-182.0\t-190.0\n"
+        "0\t20\t-176.0\t-180.0\n"
+        "0\t29\t-172.0\t-171.0\n"
+        "1\t0\t-191.0\t-201.0\n"
+        "1\t10\t-183.0\t-191.0\n"
+        "1\t20\t-177.0\t-181.0\n"
+        "1\t29\t-173.0\t-172.0\n"
+    )
+
+    client = _client()
+    full = client.get(f"/api/runs/{problem.name}/traces").json()
+    by_param = {t["param"]: t for t in full["traces"]}
+    assert "loglik" in full["params"]
+    assert "loglik" in by_param
+    ll_by_chain = {s["chain"]: s for s in by_param["loglik"]["series"]}
+    assert sorted(ll_by_chain) == [0, 1]
+    assert ll_by_chain[0]["iters"] == [0, 10, 20, 29]
+    assert ll_by_chain[0]["values"] == pytest.approx([-190.0, -182.0, -176.0, -172.0])
+
+    # Chain filter restricts the overlaid clean-PF loglik too.
+    one = client.get(f"/api/runs/{problem.name}/traces?chains=1").json()
+    ll_one = next(t for t in one["traces"] if t["param"] == "loglik")
+    assert [s["chain"] for s in ll_one["series"]] == [1]
+
+    # Warmup slider trims early clean-PF points just like the parameter traces.
+    trimmed = client.get(f"/api/runs/{problem.name}/traces?warmup_pct=50").json()
+    cutoff = trimmed["warmup_cutoff"]
+    assert cutoff > 10
+    ll_trim = next(t for t in trimmed["traces"] if t["param"] == "loglik")
+    for s in ll_trim["series"]:
+        assert s["iters"] == [20, 29]
+        assert all(it >= cutoff for it in s["iters"])
+
+
+def test_if2_diagnostics_for_running_if2_with_only_streamed_traces(run_id):
+    """A running IF2 fit with only streamed parameter traces still answers
+    /if2-diagnostics cleanly with live spread and null post-hoc artifacts."""
+    r = _client().get(f"/api/runs/{run_id}/if2-diagnostics")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["run_id"] == run_id
+    assert body["n_chains"] == 2
+    assert body["n_iter"] == 100
+    assert body["gate_verdict"] is None
+    assert body["best_loglik"] is None
+    assert body["best_chain"] is None
+    assert body["chain_evals"] == []
+    assert body["dt_check"] is None
+    assert body["cooling"] is None
+    assert body["findings"] == []
+    assert body["particle_health"]["method"] == "if2"
+
+    params = {p["name"]: p for p in body["params"]}
+    assert list(params) == PARAMS
+    assert params["beta"]["a_hat"] is None
+    assert params["beta"]["a_hat_text"] is None
+    assert params["beta"]["spread_lo"] == pytest.approx(0.1 + 0.001 * (ROWS - 1))
+    assert params["beta"]["spread_hi"] == pytest.approx(1.1 + 0.001 * (ROWS - 1))

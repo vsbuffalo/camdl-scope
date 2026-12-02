@@ -23,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -144,6 +145,8 @@ DIAGNOSTIC_META: dict[str, tuple[str, str, str, tuple[float, float] | None]] = {
 SAMPLER_PANEL_EXCLUDE: frozenset[str] = frozenset(
     {
         "log_likelihood",
+        "loglik",
+        "if2_perturbed_loglik",
         "log_complete_data_ll",
         "log_posterior",
         "transition_ll",
@@ -169,6 +172,65 @@ SAMPLER_PANEL_EXCLUDE_PREFIXES: tuple[str, ...] = ("obs_ll_",)
 
 # The iteration-index column, after normalization.
 ITER_COL = "draw"
+
+
+FitFamily = Literal["posterior", "if2", "optimizer"]
+FitKind = Literal["posterior", "mle"]
+
+
+def fit_family_of(algorithm: str) -> FitFamily:
+    """Classify a camdl algorithm into its 3-way structural family:
+
+    * ``"if2"`` — iterated filtering (multi-start point estimate with live
+      per-iteration cooling traces and clean particle-filter evaluation);
+    * ``"optimizer"`` — deterministic NLopt optimizers (``nl-*``);
+    * ``"posterior"`` — MCMC / SMC samplers producing posterior draws.
+    """
+    alg = (algorithm or "").lower()
+    if alg == "if2":
+        return "if2"
+    if alg.startswith("nl-"):
+        return "optimizer"
+    return "posterior"
+
+
+@dataclass(frozen=True)
+class RunCapabilities:
+    """Which analytical views a run supports, derived from its :data:`FitFamily`
+    and discovered artifacts (predictions, derived quantities)."""
+
+    posterior: bool
+    prior: bool
+    estimate: bool
+    starts: bool
+    traces: bool
+    pair: bool
+    diagnostics: bool
+    predictive: bool
+    quantities: bool
+    model: bool = True
+
+
+def capabilities_for(
+    family: FitFamily,
+    *,
+    has_predict: bool = False,
+    has_quantities: bool = False,
+) -> RunCapabilities:
+    """Map a run's :data:`FitFamily` and optional artifacts to its view
+    capabilities."""
+    return RunCapabilities(
+        posterior=family == "posterior",
+        prior=family == "posterior",
+        estimate=family in ("if2", "optimizer"),
+        starts=family in ("if2", "optimizer"),
+        traces=family in ("posterior", "if2"),
+        pair=family in ("posterior", "if2"),
+        diagnostics=family in ("posterior", "if2"),
+        predictive=(family == "posterior") or has_predict,
+        quantities=has_quantities,
+        model=True,
+    )
 
 
 class Status(str, Enum):
@@ -325,7 +387,9 @@ class RunMeta:
     method_default: bool = True
     # How the fit summarizes: "posterior" (chains/draws) or "mle" (a point
     # estimate from an optimizer; no draws).
-    fit_kind: str = "posterior"
+    fit_kind: FitKind = "posterior"
+    # 3-way structural family: "posterior" | "if2" | "optimizer".
+    fit_family: FitFamily = "posterior"
     # The model's ``#'`` documentation (empty when undocumented) and the
     # observation/dimension schema (None until the run has written fit.meta.json).
     docs: ModelDocs = field(default_factory=ModelDocs)

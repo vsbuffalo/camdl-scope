@@ -8,7 +8,7 @@ import { ChainLoglikTable } from '@/components/ChainLoglikTable'
 import { MleRunNotes } from '@/components/MleRunNotes'
 import { StartsParallel } from '@/components/StartsParallel'
 import { StartsProgress } from '@/components/StartsProgress'
-import { startsFinished } from '@/lib/mle'
+import { isLive, startsFinished } from '@/lib/mle'
 import { fmtValue } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { ink, token } from '@/lib/theme'
@@ -39,8 +39,13 @@ export function StartsTab({
   status?: string
 }) {
   const { data, isPending, isError } = useMle(runId, status)
+  const live = isLive(status)
   const converged = (data?.restarts ?? []).filter((r) => r.loglik > FAILED)
   const best = converged.length ? Math.max(...converged.map((r) => r.loglik)) : 0
+  const hasEvalTelemetry = (data?.restarts ?? []).some(
+    (r) => r.se != null || r.ess_min != null || r.ess_mean != null,
+  )
+  const hasSeWhiskers = converged.some((r) => r.se != null && r.se > 0)
 
   return (
     <div className="max-w-4xl">
@@ -106,7 +111,7 @@ export function StartsTab({
                 <StartsProgress
                   searches={data.searches}
                   restarts={data.restarts}
-                  live={status === 'running'}
+                  live={live}
                 />
                 <p className="mt-1 font-mono text-[10px] text-faint">
                   each search&apos;s best log-likelihood so far against its
@@ -127,6 +132,14 @@ export function StartsTab({
                   each dot is where a start ended (failed starts are left out);
                   the red one is{' '}
                   {data.provisional ? 'the best so far' : 'the reported θ̂'}.
+                  {hasSeWhiskers && (
+                    <>
+                      {' '}
+                      Whiskers show ±2 SE of the clean-PF evaluation —
+                      overlapping whiskers are consistent with Monte Carlo noise
+                      rather than separate modes.
+                    </>
+                  )}{' '}
                   Scattered ⇒ multiple local optima. Tightly clustered ⇒ the
                   starts reach the same height, not necessarily the same point:
                   the plot below shows whether their parameters agree.
@@ -168,8 +181,39 @@ export function StartsTab({
                   <tr className="border-b border-line text-[9px] uppercase tracking-wider text-faint">
                     <th className="px-3 py-1.5 text-left font-medium">start</th>
                     <th className="px-3 py-1.5 text-right font-medium">logL</th>
-                    <th className="px-3 py-1.5 text-left font-medium">status</th>
-                    <th className="px-3 py-1.5 text-right font-medium">evals</th>
+                    {hasEvalTelemetry ? (
+                      <>
+                        <th
+                          className="px-3 py-1.5 text-right font-medium"
+                          title="clean-PF Monte Carlo standard error"
+                        >
+                          ± SE
+                        </th>
+                        <th
+                          className="px-3 py-1.5 text-right font-medium"
+                          title="minimum effective sample size across time steps"
+                        >
+                          ESS min
+                        </th>
+                        <th
+                          className="px-3 py-1.5 text-right font-medium"
+                          title="mean effective sample size across time steps"
+                        >
+                          ESS mean
+                        </th>
+                        <th
+                          className="px-3 py-1.5 text-right font-medium normal-case"
+                          title="count of −∞ log-likelihood increments during clean evaluation"
+                        >
+                          −∞
+                        </th>
+                      </>
+                    ) : (
+                      <>
+                        <th className="px-3 py-1.5 text-left font-medium">status</th>
+                        <th className="px-3 py-1.5 text-right font-medium">evals</th>
+                      </>
+                    )}
                     {data.params.map((p) => (
                       <th
                         key={p.name}
@@ -214,23 +258,58 @@ export function StartsTab({
                         >
                           {failed ? 'failed' : fmtValue(r.loglik)}
                         </td>
-                        <td
-                          className={cn(
-                            'px-3 py-1.5 text-left',
-                            failed || r.hit_maxeval ? 'text-warn' : 'text-muted',
-                          )}
-                          title={
-                            r.hit_maxeval
-                              ? 'stopped because its evaluation budget ran out, not because it converged'
-                              : undefined
-                          }
-                        >
-                          {r.status}
-                          {r.hit_maxeval && ' ⚠'}
-                        </td>
-                        <td className="px-3 py-1.5 text-right text-faint">
-                          {r.n_evals.toLocaleString()}
-                        </td>
+                        {hasEvalTelemetry ? (
+                          <>
+                            <td className="px-3 py-1.5 text-right text-muted">
+                              {fmtValue(r.se)}
+                            </td>
+                            <td
+                              className="px-3 py-1.5 text-right text-muted"
+                              title={
+                                r.ess_min_step != null
+                                  ? `at step ${r.ess_min_step}`
+                                  : undefined
+                              }
+                            >
+                              {fmtValue(r.ess_min)}
+                            </td>
+                            <td className="px-3 py-1.5 text-right text-muted">
+                              {fmtValue(r.ess_mean)}
+                            </td>
+                            <td
+                              className={cn(
+                                'px-3 py-1.5 text-right',
+                                r.n_neg_inf_incr != null && r.n_neg_inf_incr > 0
+                                  ? 'text-warn'
+                                  : 'text-faint',
+                              )}
+                            >
+                              {r.n_neg_inf_incr != null
+                                ? r.n_neg_inf_incr.toLocaleString()
+                                : '—'}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td
+                              className={cn(
+                                'px-3 py-1.5 text-left',
+                                failed || r.hit_maxeval ? 'text-warn' : 'text-muted',
+                              )}
+                              title={
+                                r.hit_maxeval
+                                  ? 'stopped because its evaluation budget ran out, not because it converged'
+                                  : undefined
+                              }
+                            >
+                              {r.status}
+                              {r.hit_maxeval && ' ⚠'}
+                            </td>
+                            <td className="px-3 py-1.5 text-right text-faint">
+                              {r.n_evals.toLocaleString()}
+                            </td>
+                          </>
+                        )}
                         {data.params.map((p) => (
                           <td
                             key={p.name}
@@ -256,17 +335,31 @@ export function StartsTab({
                         >
                           {t.best_loglik != null ? `≥ ${fmtValue(t.best_loglik)}` : '—'}
                         </td>
-                        <td
-                          className={cn(
-                            'px-3 py-1.5 text-left',
-                            status === 'running' ? 'text-accent' : 'text-warn',
-                          )}
-                        >
-                          {status === 'running' ? 'running' : 'stopped'}
-                        </td>
-                        <td className="px-3 py-1.5 text-right text-faint">
-                          {t.evals.toLocaleString()}
-                        </td>
+                        {hasEvalTelemetry ? (
+                          <td
+                            colSpan={4}
+                            className={cn(
+                              'px-3 py-1.5 text-left',
+                              live ? 'text-accent' : 'text-warn',
+                            )}
+                          >
+                            {live ? 'running' : 'stopped'}
+                          </td>
+                        ) : (
+                          <>
+                            <td
+                              className={cn(
+                                'px-3 py-1.5 text-left',
+                                live ? 'text-accent' : 'text-warn',
+                              )}
+                            >
+                              {live ? 'running' : 'stopped'}
+                            </td>
+                            <td className="px-3 py-1.5 text-right text-faint">
+                              {t.evals.toLocaleString()}
+                            </td>
+                          </>
+                        )}
                         {data.params.map((p) => (
                           <td key={p.name} className="px-3 py-1.5 text-right text-faint" />
                         ))}
@@ -281,7 +374,10 @@ export function StartsTab({
                 An nl-* optimizer never writes one (camdl sets
                 chain_loglik_agreement to None: a start ends at one point, so
                 there is no per-start mean to compare); only IF2 does. */}
-            {!data.provisional && !data.algorithm.startsWith('nl-') && (
+            {!data.provisional &&
+              (data.algorithm === 'if2' ||
+                data.chain_logliks != null ||
+                data.chain_logliks_error != null) && (
               <div className="border-t border-hairline">
                 <div className="px-3 py-2 text-[10px] font-medium uppercase tracking-wider text-faint">
                   per-start log-likelihood · camdl&apos;s comparison
@@ -326,11 +422,16 @@ function StartStrip({
   useEffect(() => {
     const el = ref.current
     if (!el || width <= 0) return
-    const pts = starts.map((r) => ({ loglik: r.loglik, best: r.loglik === best }))
+    const pts = starts.map((r) => ({
+      loglik: r.loglik,
+      se: r.se != null && r.se > 0 ? r.se : 0,
+      best: r.loglik === best,
+    }))
+    const whiskers = pts.filter((d) => d.se > 0)
     // Starts that all ended at one height would give a zero-width axis; widen
     // it by half a unit each side so the one value is a labelled tick.
-    const lo = Math.min(...pts.map((d) => d.loglik))
-    const hi = Math.max(...pts.map((d) => d.loglik))
+    const lo = Math.min(...pts.map((d) => d.loglik - 2 * d.se))
+    const hi = Math.max(...pts.map((d) => d.loglik + 2 * d.se))
     const pad = hi > lo ? (hi - lo) * 0.04 : 0.5
     const node = Plot.plot({
       width,
@@ -352,6 +453,21 @@ function StartStrip({
       marks: [
         // The axis baseline, so the ticks hang from a line.
         Plot.ruleY([-1], { stroke: token('line'), strokeWidth: 0.75 }),
+        // Horizontal ±2·SE whiskers behind the dots for clean-PF evaluations.
+        ...[whiskers.filter((d) => !d.best), whiskers.filter((d) => d.best)]
+          .filter((group) => group.length > 0)
+          .map((group) => {
+            const isBestGroup = group[0]!.best
+            return Plot.link(group, {
+              x1: (d: (typeof pts)[number]) => d.loglik - 2 * d.se,
+              x2: (d: (typeof pts)[number]) => d.loglik + 2 * d.se,
+              y1: () => 0,
+              y2: () => 0,
+              stroke: isBestGroup ? BEST : DOT,
+              strokeWidth: isBestGroup ? 2 : 1.5,
+              strokeOpacity: isBestGroup ? 0.65 : 0.45,
+            })
+          }),
         // The best start is its own mark, after the rest: a radius channel
         // would make Plot draw the larger dot first, under the others.
         ...[pts.filter((d) => !d.best), pts.filter((d) => d.best)].map((group, i) =>

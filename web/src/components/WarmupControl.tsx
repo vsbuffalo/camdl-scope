@@ -33,27 +33,29 @@ export function WarmupControl({
   // A method with no burn-in (IF2) shows every iteration until the viewer
   // chooses to drop the start of each chain; a sampler without a declared
   // burn-in falls back to half.
-  const pct = value ?? declaredPct ?? (noBurnIn ? 0 : 50)
+  const pct = value ?? (noBurnIn ? 0 : (declaredPct ?? 50))
   const shown = Math.round(pct)
   return (
     <div className="border-b border-hairline px-3 py-2.5">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className="text-[10px] font-medium uppercase tracking-wider text-faint">
-          Warm-up
+          {noBurnIn ? 'Trim early' : 'Warm-up'}
         </span>
         <span className="font-mono text-sm tabular-nums text-ink">
           {shown}%
         </span>
         <span className="text-[11px] text-faint">
-          {declared && declaredPct != null
-            ? `the run's declared burn-in (${shown}% of each chain), as camdl uses`
-            : declared && noBurnIn
-              ? 'IF2 has no burn-in: every iteration is shown'
+          {noBurnIn
+            ? declared || shown === 0
+              ? 'Showing every iteration (IF2 has no burn-in)'
+              : `dropping first ${shown}% of iterations`
+            : declared && declaredPct != null
+              ? `the run's declared burn-in (${shown}% of each chain), as camdl uses`
               : declared
                 ? 'the run declares no burn-in; discarding the first half'
                 : `discard first ${shown}% of each chain`}
         </span>
-        {!declared && noBurnIn && !DEMO && (
+        {!declared && noBurnIn && shown > 0 && !DEMO && (
           <button
             type="button"
             className="text-[11px] text-accent underline-offset-2 hover:underline"
@@ -62,7 +64,7 @@ export function WarmupControl({
             show every iteration
           </button>
         )}
-        {!declared && declaredPct != null && !DEMO && (
+        {!declared && !noBurnIn && declaredPct != null && !DEMO && (
           <button
             type="button"
             className="text-[11px] text-accent underline-offset-2 hover:underline"
@@ -73,8 +75,8 @@ export function WarmupControl({
         )}
 
         <dl className="ml-auto flex flex-wrap items-baseline gap-x-4 gap-y-0.5">
-          <Readout label="cutoff" value={cutoff} />
-          <Readout label="post-warmup draws" value={nTail} />
+          <Readout label={noBurnIn ? 'from iter' : 'cutoff'} value={cutoff} />
+          {!noBurnIn && <Readout label="post-warmup draws" value={nTail} />}
         </dl>
       </div>
 

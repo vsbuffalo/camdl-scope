@@ -23,6 +23,8 @@ interface ChainSelectProps {
    *  is one parameter vector. Tagged, not disabled: they are in the pooled
    *  numbers until the reader drops them. */
   frozenIds?: number[]
+  /** An IF2 run: chains are cooling searches (no burn-in or posterior recomputation). */
+  if2?: boolean
 }
 
 /**
@@ -47,6 +49,7 @@ export function ChainSelect({
   onSetExcluded,
   deadIds,
   frozenIds,
+  if2 = false,
 }: ChainSelectProps) {
   const [open, setOpen] = useState(false)
   // Static demo: chain filtering refetches with a `chains=` param a static host
@@ -89,11 +92,11 @@ export function ChainSelect({
 
         {dead.size > 0 && (
           <span className="font-mono text-[10px] text-faint">
-            {dead.size} dead (no draws)
+            {dead.size} dead ({if2 ? 'no iterations' : 'no draws'})
           </span>
         )}
 
-        {frozen.size > 0 && (
+        {!if2 && frozen.size > 0 && (
           <span
             className="font-mono text-[10px] text-danger"
             title="camdl's record: every retained draw of these chains is one parameter vector"
@@ -104,7 +107,8 @@ export function ChainSelect({
 
         {anyExcluded && (
           <span className="font-mono text-[10px] text-warn">
-            {excluded.size} excluded — recomputed on the rest
+            {excluded.size} excluded —{' '}
+            {if2 ? 'hidden in Traces and Pair' : 'recomputed on the rest'}
           </span>
         )}
 
@@ -150,8 +154,10 @@ export function ChainSelect({
                 )}
                 title={
                   isDead
-                    ? 'no draws — camdl skipped this chain at initialisation'
-                    : frozen.has(c)
+                    ? if2
+                      ? 'no iterations — camdl skipped this chain at initialisation'
+                      : 'no draws — camdl skipped this chain at initialisation'
+                    : !if2 && frozen.has(c)
                       ? 'camdl: this chain took no step after burn-in; its draws are one parameter vector'
                       : lockedOn
                       ? 'at least one chain must stay selected'
@@ -183,7 +189,7 @@ export function ChainSelect({
                 >
                   c{c}
                 </span>
-                {frozen.has(c) && !isDead && (
+                {!if2 && frozen.has(c) && !isDead && (
                   <span className="text-[10px] text-danger">frozen</span>
                 )}
               </label>

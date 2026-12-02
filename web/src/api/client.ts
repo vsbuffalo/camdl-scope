@@ -9,6 +9,8 @@ import { DEMO } from '@/lib/demo'
  */
 export type RunSummary = components['schemas']['RunSummary']
 export type RunDetail = components['schemas']['RunDetail']
+export type RunCapabilities = components['schemas']['RunCapabilitiesModel']
+export type FitFamily = RunSummary['fit_family']
 export type PosteriorResponse = components['schemas']['PosteriorResponse']
 export type ParamPosterior = components['schemas']['ParamPosterior']
 export type DrawsResponse = components['schemas']['DrawsResponse']
@@ -62,6 +64,10 @@ export type QuantityScalarsResponse = components['schemas']['QuantityScalarsResp
 export type QuantityScalarRow = components['schemas']['QuantityScalarRow']
 export type MleResponse = components['schemas']['MleResponse']
 export type If2ProgressResponse = components['schemas']['If2ProgressResponse']
+export type If2DiagnosticsResponse = components['schemas']['If2DiagnosticsResponse']
+export type If2ParamDiagModel = components['schemas']['If2ParamDiagModel']
+export type If2ChainEvalModel = components['schemas']['If2ChainEvalModel']
+export type DtCheckModel = components['schemas']['DtCheckModel']
 export type MleParam = components['schemas']['MleParam']
 export type MleRestart = components['schemas']['MleRestart']
 export type ChainLoglikModel = components['schemas']['ChainLoglikModel']
@@ -185,6 +191,13 @@ export function getDraws(
 /** A running IF2 fit's current estimates, from each chain's streamed trace. */
 export function getIf2Progress(runId: string): Promise<If2ProgressResponse> {
   return getJson<If2ProgressResponse>(`/api/runs/${encodeURIComponent(runId)}/if2-progress`)
+}
+
+/** IF2 convergence, gate, particle-health, and dt-check diagnostics. */
+export function getIf2Diagnostics(runId: string): Promise<If2DiagnosticsResponse> {
+  return getJson<If2DiagnosticsResponse>(
+    `/api/runs/${encodeURIComponent(runId)}/if2-diagnostics`,
+  )
 }
 
 /** An MLE ('scout') fit's point estimate + the result of each start. */

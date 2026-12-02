@@ -218,8 +218,11 @@ export function TracesTab({
     >
       {if2 && (
         <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
-          IF2 traces are the path of a cooling search, not posterior draws; while the run is going
-          the log-likelihood shown is the perturbed in-run value (if2_perturbed_loglik).
+          IF2 traces are the path of a cooling search, not posterior draws.{' '}
+          <span className="font-mono">if2_perturbed_loglik</span> is the in-run perturbed
+          value; <span className="font-mono">loglik</span> (when shown, from{' '}
+          <span className="font-mono">diagnostics.tsv</span>) is the periodic clean
+          particle-filter evaluation.
         </p>
       )}
       <WarmupControl
@@ -240,10 +243,11 @@ export function TracesTab({
           onSetExcluded={onSetExcludedChains}
           deadIds={deadChainIds}
           frozenIds={frozenChainIds}
+          if2={if2}
         />
       )}
 
-      {data?.all_warmup && (
+      {!if2 && data?.all_warmup && (
         <p className="border-b border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
           <span className="font-medium text-ink">Still in burn-in.</span> Every row so far is
           before the declared burn-in of {data.warmup_cutoff}, so all of them are warm-up: they are
@@ -257,7 +261,11 @@ export function TracesTab({
         <MutedNotice
           bordered={false}
           title="Couldn't load the traces"
-          detail="The backend returned an error for this run. It may still be warming up."
+          detail={
+            if2
+              ? 'The backend returned an error for this run. It may still be starting up.'
+              : 'The backend returned an error for this run. It may still be warming up.'
+          }
         />
       )}
 
@@ -265,7 +273,11 @@ export function TracesTab({
         <MutedNotice
           bordered={false}
           title="No traces yet"
-          detail="This run hasn't produced iteration traces. Check back once it has sampled."
+          detail={
+            if2
+              ? "This run hasn't produced iteration traces yet. Check back once iterations begin."
+              : "This run hasn't produced iteration traces. Check back once it has sampled."
+          }
         />
       )}
 
@@ -295,9 +307,10 @@ export function TracesTab({
 
           <div className="group/fig relative">
             <div ref={figRef} className="bg-surface">
-              <div className="flex items-center justify-between gap-3 border-b border-hairline px-3 py-2">
+              <div className="flex items-center justify-between gap-3 border-b border-hairline py-2 pl-3 pr-16">
                 <span className="text-[10px] font-medium uppercase tracking-wider text-faint">
-                  iteration traces · {data.all_warmup ? 'warm-up only' : 'mixing'}
+                  iteration traces ·{' '}
+                  {if2 ? 'cooling' : data.all_warmup ? 'warm-up only' : 'mixing'}
                 </span>
                 <ChainLegend chains={chainDomain} />
               </div>

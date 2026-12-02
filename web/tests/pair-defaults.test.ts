@@ -13,3 +13,10 @@ test('a fit without the split pairs against log_posterior', () => {
   assert.deepEqual(defaultPairObjectives(['log_posterior', 'log_likelihood']), ['log_posterior'])
   assert.deepEqual(defaultPairObjectives([]), [])
 })
+
+test('an IF2 fit pairs against if2_perturbed_loglik by default', () => {
+  assert.deepEqual(
+    defaultPairObjectives(['if2_perturbed_loglik', 'loglik']),
+    ['if2_perturbed_loglik'],
+  )
+})

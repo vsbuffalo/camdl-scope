@@ -25,8 +25,7 @@ from .. import store
 
 _log = logging.getLogger("camdl_scope")
 
-# Store resolution mirrors the v1 app: an explicit override wins, else the
-# conventional ``results/fits`` under the directory camdl-scope is launched from.
+# Store resolution follows camdl: `--store` / `$CAMDL_STORE`, else `./camdl-store`.
 
 # Where the built SPA can live, in resolution order:
 #   1. inside the installed package (``camdl_scope/_web``) — put there by the

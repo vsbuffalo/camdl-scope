@@ -62,6 +62,7 @@ from .state import (
     RunMeta,
     RunProgress,
     Severity,
+    fit_family_of,
 )
 
 _log = logging.getLogger(__name__)
@@ -592,6 +593,7 @@ def _run_meta(
         folder_default=folder_default,
         method_default=method_default,
         fit_kind="mle" if run.point_estimate else "posterior",
+        fit_family=fit_family_of(run.algorithm or "unknown"),
         docs=_model_docs(view.root, leaf),
         schema=ObsSchema.from_meta(meta),
         algorithm_config=_read_algorithm_config(leaf),

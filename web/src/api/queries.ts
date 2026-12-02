@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import type { WarmupSetting } from '@/lib/chains'
+import { DEMO } from '@/lib/demo'
 import { usePredictChoice } from '@/lib/predict-selection'
 import {
   getCompare,
   getCompareCandidates,
   getDiagnostics,
+  getIf2Diagnostics,
   getPriorPosterior,
   getPriorPredictive,
   getDraws,
@@ -48,6 +50,10 @@ export const qk = {
     ['traces', id, warmupPct, chains] as const,
   diagnostics: (id: string, warmupPct: WarmupSetting, chains: string) =>
     ['diagnostics', id, warmupPct, chains] as const,
+  if2Diagnostics: (id: string, status: string) =>
+    ['if2-diagnostics', id, status] as const,
+  mle: (id: string, status: string) => ['mle', id, status] as const,
+  if2Progress: (id: string, status: string) => ['if2-progress', id, status] as const,
   priorPosterior: (id: string, warmupPct: WarmupSetting, chains: string) =>
     ['prior-posterior', id, warmupPct, chains] as const,
 }
@@ -67,7 +73,7 @@ export function useRuns() {
   return useQuery({
     queryKey: qk.runs,
     queryFn: getRuns,
-    refetchInterval: 10_000,
+    refetchInterval: DEMO ? false : 10_000,
   })
 }
 
@@ -120,11 +126,12 @@ export function usePosterior(
   runId: string | undefined,
   warmupPct: WarmupSetting,
   chains: number[] | null = null,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: qk.posterior(runId ?? '∅', warmupPct, chainKey(chains)),
     queryFn: () => getPosterior(runId as string, warmupPct, chains),
-    enabled: Boolean(runId),
+    enabled: Boolean(runId) && enabled,
     placeholderData: (prev) => prev,
   })
 }
@@ -140,7 +147,7 @@ export function useCompareCandidates() {
   return useQuery({
     queryKey: ['compare-candidates'],
     queryFn: getCompareCandidates,
-    refetchInterval: 10_000,
+    refetchInterval: DEMO ? false : 10_000,
   })
 }
 
@@ -210,10 +217,10 @@ export function useQuantitySeries(
 export function useMle(runId: string | undefined, status?: string) {
   const live = status === 'running' || status === 'warming'
   return useQuery({
-    queryKey: ['mle', runId ?? '∅', status ?? ''],
+    queryKey: qk.mle(runId ?? '∅', status ?? ''),
     queryFn: () => getMle(runId as string),
     enabled: Boolean(runId),
-    refetchInterval: live ? 5_000 : false,
+    refetchInterval: !DEMO && live ? 5_000 : false,
     // Keep the provisional answer on screen across the status change, but never
     // another run's.
     placeholderData: (prev, prevQuery) =>
@@ -225,10 +232,23 @@ export function useMle(runId: string | undefined, status?: string) {
 export function useIf2Progress(runId: string | undefined, enabled: boolean, status?: string) {
   const live = status === 'running' || status === 'warming'
   return useQuery({
-    queryKey: ['if2-progress', runId ?? '∅', status ?? ''],
+    queryKey: qk.if2Progress(runId ?? '∅', status ?? ''),
     queryFn: () => getIf2Progress(runId as string),
     enabled: Boolean(runId) && enabled,
-    refetchInterval: live ? 10_000 : false,
+    refetchInterval: !DEMO && live ? 10_000 : false,
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[1] === (runId ?? '∅') ? prev : undefined,
+  })
+}
+
+/** IF2 convergence, gate, particle health, and dt-check diagnostics. */
+export function useIf2Diagnostics(runId: string | undefined, status?: string) {
+  const live = status === 'running' || status === 'warming'
+  return useQuery({
+    queryKey: qk.if2Diagnostics(runId ?? '∅', status ?? ''),
+    queryFn: () => getIf2Diagnostics(runId as string),
+    enabled: Boolean(runId),
+    refetchInterval: !DEMO && live ? 5_000 : false,
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[1] === (runId ?? '∅') ? prev : undefined,
   })
@@ -371,19 +391,20 @@ export function useProfiles() {
     queryFn: getProfiles,
     // Fast enough that a just-launched profile shows in the header and the
     // selector without a reload; the endpoint is a directory walk.
-    refetchInterval: 10_000,
+    refetchInterval: DEMO ? false : 10_000,
   })
 }
 
-/** One profile (1D curve or 2D surface). Polls so a *running* profile's grid
- *  fills in live as camdl lands each new cell — cheap (a glob + JSON read). */
+/** One profile (1D curve or 2D surface). Polls while running so the grid fills
+ *  in live as camdl lands each new cell, and stops once finished. */
 export function useProfile(baseId: string | undefined) {
   return useQuery({
     queryKey: ['profile', baseId ?? '∅'],
     queryFn: () => getProfile(baseId as string),
     enabled: Boolean(baseId),
     placeholderData: (prev) => prev,
-    refetchInterval: 8_000,
+    refetchInterval: (q) =>
+      !DEMO && q.state.data?.status === 'running' ? 8_000 : false,
   })
 }
 

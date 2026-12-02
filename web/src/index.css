@@ -325,3 +325,27 @@ svg[class^="plot-"] {
 .scroll-x-visible::-webkit-scrollbar-thumb:hover {
   background-color: var(--palette-scroll-thumb-hover);
 }
+
+/* Plot PNG export button: plainly visible on touch/coarse-pointer devices;
+   hidden and NON-INTERACTIVE at rest on fine-pointer hover devices so an
+   invisible button can never swallow an accidental tap/click (e.g. iPad Safari
+   with Pencil/trackpad). Written here rather than with Tailwind's arbitrary
+   `[@media(hover:hover)]:opacity-0`, which Tailwind v4 emits after
+   `group-hover/fig:opacity-100` at equal specificity — leaving the button
+   permanently invisible yet clickable. */
+.plot-download-btn {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .plot-download-btn {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .group\/fig:hover .plot-download-btn,
+  .plot-download-btn:focus-visible,
+  .plot-download-btn[data-pinned="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

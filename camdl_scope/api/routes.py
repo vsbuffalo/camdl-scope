@@ -27,6 +27,7 @@ from .. import compare as compare_mod
 from .. import chainrecord as chainrecord_mod
 from .. import crosschain as crosschain_mod
 from .. import decomposition as decomp_mod
+from .. import if2 as if2_mod
 from .. import particles as particles_mod
 from .. import diagnostics as diag_mod
 from .. import ingest
@@ -38,6 +39,7 @@ from .. import storeinfo
 from .. import verdict as verdict_mod
 from .. import profiles as profiles_mod
 from .. import quantities as quantities_mod
+from . import if2_routes
 from ..assembly import RunOverview, build_run_overview, build_run_state
 from ..grouping import group_params
 from ..highlight import HIGHLIGHT_CSS, highlight_camdl, highlight_toml
@@ -51,6 +53,7 @@ from ..state import (
     RunProgress,
     RunState,
     Status,
+    capabilities_for,
 )
 from .models import (
     Calendar,
@@ -59,11 +62,13 @@ from .models import (
     ChainMessage,
     ChainMixing,
     If2ChainProgress,
+    If2DiagnosticsResponse,
     If2ProgressResponse,
     PanelColumn,
     RhatWithheldGroup,
     PriorPosteriorResponse,
     PriorPosteriorRow,
+    RunCapabilitiesModel,
     SamplerPanel,
     CompareCandidate,
     CompareCandidates,
@@ -293,6 +298,8 @@ def _particle_health(rs: RunState, cutoff: int) -> ParticleHealthModel:
         renewal_profile=h.renewal_profile,
         renewal_by_chain={str(k): v for k, v in h.renewal_by_chain.items()},
         longest_stall_by_chain={str(k): v for k, v in h.longest_stall_by_chain.items()},
+        ess_min_by_chain={str(k): float(v) for k, v in h.ess_min_by_chain.items() if np.isfinite(v)},
+        ess_mean_by_chain={str(k): float(v) for k, v in h.ess_mean_by_chain.items() if np.isfinite(v)},
     )
 
 
@@ -566,7 +573,33 @@ def _progress_info(prog: RunProgress | None) -> ProgressInfo | None:
     )
 
 
+def _capabilities_model(
+    meta: RunMeta,
+    *,
+    has_predict: bool = False,
+    has_quantities: bool = False,
+) -> RunCapabilitiesModel:
+    c = capabilities_for(
+        meta.fit_family,
+        has_predict=has_predict,
+        has_quantities=has_quantities,
+    )
+    return RunCapabilitiesModel(
+        posterior=c.posterior,
+        prior=c.prior,
+        estimate=c.estimate,
+        starts=c.starts,
+        traces=c.traces,
+        pair=c.pair,
+        diagnostics=c.diagnostics,
+        predictive=c.predictive,
+        quantities=c.quantities,
+        model=c.model,
+    )
+
+
 def _run_summary(meta: RunMeta, ov: RunOverview) -> RunSummary:
+    has_predict = bool(predictive.predict_dirs(meta.leaf_dir))
     return RunSummary(
         run_id=meta.run_id,
         label=meta.display_label,
@@ -584,6 +617,10 @@ def _run_summary(meta: RunMeta, ov: RunOverview) -> RunSummary:
         backend=meta.backend.value,
         status=ov.status.value,
         fit_kind=meta.fit_kind,
+        fit_family=meta.fit_family,
+        capabilities=_capabilities_model(
+            meta, has_predict=has_predict, has_quantities=False
+        ),
         n_chains=len(ov.chain_ids),
         chain_ids=ov.chain_ids,
         n_params=len(meta.estimated),
@@ -678,6 +715,12 @@ def _run_detail(meta: RunMeta, rs: RunState, predict: str | None = None) -> RunD
         backend=meta.backend.value,
         status=rs.status.value,
         fit_kind=meta.fit_kind,
+        fit_family=meta.fit_family,
+        capabilities=_capabilities_model(
+            meta,
+            has_predict=bool(pred_streams),
+            has_quantities=bool(_quantity_manifest.quantities),
+        ),
         n_chains=len(rs.chains),
         dead_chain_ids=dead,
         frozen_chain_ids=chainrecord_mod.read_frozen_chains(meta.leaf_dir) or [],
@@ -1075,6 +1118,33 @@ def get_if2_progress(run_id: str) -> If2ProgressResponse:
     )
 
 
+@router.get("/runs/{run_id}/if2-diagnostics", response_model=If2DiagnosticsResponse)
+def get_if2_diagnostics(run_id: str) -> If2DiagnosticsResponse:
+    """IF2-specific diagnostics: persisted gate verdict, per-parameter Â
+    agreement, per-chain clean-PF evaluations, particle-filter health,
+    dt-check ladder, and cooling bias summary. 404 when the run does not exist
+    or is not an IF2 fit."""
+    store = _store()
+    meta = _find_meta(store, run_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail=f"run not found: {run_id}")
+    if meta.fit_family != "if2":
+        raise HTTPException(status_code=404, detail=f"not an IF2 run: {run_id}")
+    rs = build_run_state(meta)
+    loglik_model, loglik_err = _chain_loglik_model(meta.leaf_dir)
+    return if2_routes.build_if2_diagnostics_response(
+        run_id,
+        meta,
+        rs,
+        verdict=_verdict_model(meta),
+        leaves=_leaf_rows(meta),
+        findings=_camdl_findings(rs.summary),
+        chain_logliks=loglik_model,
+        chain_logliks_error=loglik_err,
+        particle_health=_particle_health(rs, cutoff=0),
+    )
+
+
 @router.get("/runs/{run_id}/mle", response_model=MleResponse)
 def get_mle(run_id: str) -> MleResponse:
     """The point estimate + multi-start results of an MLE ('scout') fit — or,
@@ -1096,15 +1166,18 @@ def get_mle(run_id: str) -> MleResponse:
     for p in fit.params:
         block = meta.docs.for_param(p.name)
         spec = priors.get(p.name)
+        box = _finite_box(spec.bounds) if spec else None
+        val = _finite_or_none(p.value)
         params.append(MleParam(
             name=p.name,
             symbol=block.symbol if block else None,
             description=block.text if block else None,
             reference=block.reference if block else None,
-            bounds=(_finite_box(spec.bounds) if spec else None),
-            value=_finite_or_none(p.value),
+            bounds=box,
+            value=val,
             restart_lo=_finite_or_none(p.restart_lo),
             restart_hi=_finite_or_none(p.restart_hi),
+            at_bound=mle_mod.is_at_bound(val, box),
         ))
     logliks, logliks_err = _chain_loglik_model(meta.leaf_dir)
     restarts = [
@@ -1112,6 +1185,11 @@ def get_mle(run_id: str) -> MleResponse:
             chain=r.chain, loglik=_fnum(r.loglik), status=r.status, n_evals=r.n_evals,
             hit_maxeval=r.hit_maxeval,
             values={k: _finite_or_none(v) for k, v in r.values.items()},
+            se=_finite_or_none(r.se),
+            ess_mean=_finite_or_none(r.ess_mean),
+            ess_min=_finite_or_none(r.ess_min),
+            ess_min_step=r.ess_min_step,
+            n_neg_inf_incr=r.n_neg_inf_incr,
         )
         for r in fit.restarts
     ]
@@ -1134,6 +1212,10 @@ def get_mle(run_id: str) -> MleResponse:
         provisional=fit.provisional, n_expected=fit.n_expected,
         n_maxeval=fit.n_maxeval, all_maxeval=fit.all_maxeval,
         chain_logliks=logliks, chain_logliks_error=logliks_err,
+        loglik_sd=_finite_or_none(fit.loglik_sd),
+        eval_particles=fit.eval_particles,
+        ess_mean=_finite_or_none(fit.ess_mean),
+        ess_min=_finite_or_none(fit.ess_min),
     )
 
 
@@ -1669,6 +1751,32 @@ def get_traces(
             )
         if series:
             traces.append(ParamTrace(param=p, series=series))
+    if meta.fit_family == "if2" and not any(t.param == "loglik" for t in traces):
+        clean_by_chain = if2_mod.read_clean_loglik_traces(meta.leaf_dir)
+        allowed = set(rs.chains) if rs.chains else None
+        clean_series: list[TraceSeries] = []
+        for cid, (raw_iters, raw_vals) in sorted(clean_by_chain.items()):
+            if allowed is not None and cid not in allowed:
+                continue
+            it = np.asarray(raw_iters, dtype=np.int64)
+            vv = np.asarray(raw_vals, dtype=float)
+            keep = it >= trim_at
+            it, vv = it[keep], vv[keep]
+            if it.size > max_points:
+                sel = np.unique(np.linspace(0, it.size - 1, max_points).astype(int))
+                it, vv = it[sel], vv[sel]
+            finite = np.isfinite(vv)
+            if not finite.any():
+                continue
+            clean_series.append(
+                TraceSeries(
+                    chain=int(cid),
+                    iters=it[finite].astype(np.int64).tolist(),
+                    values=vv[finite].tolist(),
+                )
+            )
+        if clean_series:
+            traces.append(ParamTrace(param="loglik", series=clean_series))
     return TracesResponse(
         run_id=run_id, warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else trim_at),
         params=[t.param for t in traces], traces=traces, all_warmup=all_warmup,

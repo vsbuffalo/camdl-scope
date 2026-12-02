@@ -513,6 +513,9 @@ const OBJECTIVE_DOCS: Record<string, string> = {
     'Latent-path term of the complete-data likelihood: log p(path | θ). Together with obs_ll it composes log_complete_data_ll.',
   log_complete_data_ll:
     'The complete-data log-likelihood log p(y, path | θ) — path-dominated; see obs_ll for the data-fit part.',
+  if2_perturbed_loglik:
+    'In-run particle-filter log-likelihood under IF2 parameter perturbations — biased low and noisy; compare against clean loglik to assess cooling.',
+  loglik: 'Clean (unperturbed) particle-filter log-likelihood.',
 }
 
 interface PairPlotProps {
@@ -527,6 +530,8 @@ interface PairPlotProps {
   showDivergences?: boolean
   /** Params to draw on a log axis — the effective set, after any override. */
   logParams?: string[]
+  /** An IF2 run: diagonal histogram shows the cooling search trace, not a posterior. */
+  if2?: boolean
 }
 
 /**
@@ -545,6 +550,7 @@ export function PairPlot({
   marginalsByChain = false,
   showDivergences = false,
   logParams,
+  if2 = false,
 }: PairPlotProps) {
   const n = params.length
   const logSet = useMemo(() => new Set(logParams ?? []), [logParams])
@@ -711,10 +717,11 @@ export function PairPlot({
             </button>
           </div>
         )}
-        <div className="overflow-x-auto">
+        <div className="relative">
+          <div className="overflow-x-auto">
           <div ref={figRef} className="w-max bg-surface">
           {(anyPrior || divergenceView) && (
-            <Legend prior={anyPrior} divergences={divergenceView} />
+            <Legend prior={anyPrior} divergences={divergenceView} if2={if2} />
           )}
           <div
             className="grid gap-px"
@@ -842,8 +849,9 @@ export function PairPlot({
           ))}
           </div>
           </div>
+          </div>
+          <PlotDownloadButton targetRef={figRef} name="pairplot" />
         </div>
-        <PlotDownloadButton targetRef={figRef} name="pairplot" />
         </>
       )}
     </div>
@@ -855,9 +863,11 @@ export function PairPlot({
 function Legend({
   prior,
   divergences,
+  if2 = false,
 }: {
   prior: boolean
   divergences: boolean
+  if2?: boolean
 }) {
   const dot = (color: string, opacity: number) => (
     <span
@@ -874,7 +884,7 @@ function Legend({
               className="inline-block h-2 w-3 rounded-[1px]"
               style={{ background: POST_BAR, opacity: 0.82 }}
             />
-            posterior
+            {if2 ? 'IF2 trace' : 'posterior'}
           </span>
           <span className="text-ghost">·</span>
           <span className="flex items-center gap-1.5">

@@ -45,15 +45,24 @@ Flags:
 - `--port` / `-p` — TCP port (default `8800`).
 - `--host` — interface to bind; use `--host 0.0.0.0` to view from a phone over
   the LAN / Tailscale (default `127.0.0.1`).
-- `--store` / `-s` — the fit store to watch (the directory of run dirs).
-  Defaults to `results/fits` under the current directory.
+- `--store` / `-s` — the camdl run store to watch (the directory holding
+  `store.json`). Defaults to `$CAMDL_STORE`, else `camdl-store` under the
+  current directory.
 
 ```sh
-camdl-scope --port 8800 --host 0.0.0.0 --store /path/to/results/fits
+camdl-scope --port 8800 --host 0.0.0.0 --store /path/to/camdl-store
 ```
 
-`--store` just sets the `CAMDL_SCOPE_STORE` env var, so that works too;
-`python -m camdl_scope ...` is equivalent to the `camdl-scope` command.
+`--store` sets the `CAMDL_STORE` env var, so setting `CAMDL_STORE` directly
+works too; `python -m camdl_scope ...` is equivalent to the `camdl-scope`
+command.
+
+To view an older pre-run-store `results/fits` directory, use the archived
+`results-layout` checkout:
+
+```sh
+make legacy STORE=/path/to/results/fits
+```
 
 ### Linking to one fit
 
@@ -76,8 +85,8 @@ the run id itself:
 | a config stem, when the store holds one fit of it | `fit_national_base` |
 
 `&tab=` opens an inner tab: `posterior`, `prior`, `pair`, `traces`,
-`diagnostics`, `predictive`, `quantities`, `source` — or `estimate` /
-`restarts` for a point-estimate fit.
+`diagnostics`, `predictive`, `quantities`, `source` — or `estimate`, `starts`,
+`traces`, `pair`, `diagnostics` (IF2) / `estimate`, `starts` (NLopt optimizers).
 
 A token matching several fits opens **none** of them and says how many it
 matched, rather than guessing: silently opening a fit other than the one the
@@ -199,7 +208,7 @@ mkdir -p site/scope
 tar -xzf "camdl-scope-demo-$TAG.tar.gz" -C site/scope
 
 # from a camdl-scope checkout: freeze the API responses for chosen runs
-CAMDL_SCOPE_STORE=/path/to/results/fits \
+CAMDL_STORE=/path/to/camdl-store \
     uv run python -m scripts.make_demo_snapshot --out snapshot --posterior 4
 cp -R snapshot/snap site/scope/       # -> site/scope/index.html, site/scope/snap/api/...
 

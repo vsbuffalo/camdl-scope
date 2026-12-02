@@ -29,7 +29,9 @@ export function EstimateTab({
   // An IF2 run streams each chain's search, so until camdl has evaluated every
   // chain its current estimates are shown from the traces.
   const if2InProgress =
-    data?.algorithm === 'if2' && data.n_restarts < (data.n_expected ?? Infinity)
+    data?.algorithm === 'if2' &&
+    data.provisional &&
+    (data.n_expected == null || data.n_restarts < data.n_expected)
   const progress = useIf2Progress(runId, if2InProgress, status)
   const showProgress = if2InProgress && (progress.data?.chains.length ?? 0) > 0
 
@@ -72,7 +74,31 @@ export function EstimateTab({
                 ·{' '}
                 <span className="text-ink-dim">
                   logL {fmtValue(data.loglik)}
+                  {data.loglik_sd != null && (
+                    <span
+                      className="text-muted"
+                      title="clean-eval Monte Carlo standard error"
+                    >
+                      {' '}
+                      ± {fmtValue(data.loglik_sd)}
+                    </span>
+                  )}
                 </span>
+                {data.ess_min != null && (
+                  <span
+                    className="text-faint"
+                    title="minimum effective sample size across time steps during clean evaluation"
+                  >
+                    {' '}
+                    · ESS min {fmtValue(data.ess_min)}
+                  </span>
+                )}
+                {data.eval_particles != null && (
+                  <span className="text-faint">
+                    {' '}
+                    · {data.eval_particles.toLocaleString()} eval particles
+                  </span>
+                )}
               </span>
               <span className="font-mono text-[10px] uppercase tracking-wider text-faint">
                 {data.algorithm} / {data.backend} ·{' '}
@@ -109,13 +135,6 @@ export function EstimateTab({
                 <tbody>
                   {data.params.map((p) => {
                     const hasSymbol = Boolean(p.symbol && p.symbol !== p.name)
-                    const atBound =
-                      p.bounds != null &&
-                      p.value != null &&
-                      (Math.abs(p.value - p.bounds[0]) <=
-                        1e-6 * (Math.abs(p.bounds[0]) + 1) ||
-                        Math.abs(p.value - p.bounds[1]) <=
-                          1e-6 * (Math.abs(p.bounds[1]) + 1))
                     return (
                       <tr
                         key={p.name}
@@ -144,7 +163,7 @@ export function EstimateTab({
                           }
                         >
                           {fmtValue(p.value)}
-                          {atBound && (
+                          {p.at_bound && (
                             <span
                               className="ml-1 text-warn"
                               title="at a parameter bound"

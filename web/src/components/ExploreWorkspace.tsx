@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import type { RunSummary } from '@/api/client'
+import type { FitFamily, RunDetail, RunSummary } from '@/api/client'
 import { useRun, useRuns } from '@/api/queries'
 import { RunBar } from '@/components/RunBar'
 import { PosteriorTab } from '@/components/PosteriorTab'
@@ -12,10 +12,12 @@ import { PredictiveTab } from '@/components/PredictiveTab'
 import { QuantitiesTab } from '@/components/QuantitiesTab'
 import { TracesTab } from '@/components/TracesTab'
 import { DiagnosticsTab } from '@/components/DiagnosticsTab'
+import { If2DiagnosticsTab } from '@/components/If2DiagnosticsTab'
 import { SourceTab } from '@/components/SourceTab'
 import { ForestSkeleton, MutedNotice } from '@/components/States'
 import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { DEMO } from '@/lib/demo'
 import { excludedChainsKey, loadJson, saveJson, warmupKey } from '@/lib/persist'
 import {
   readDeepLink,
@@ -25,22 +27,40 @@ import {
 } from '@/lib/deeplink'
 import type { ChainControls, WarmupSetting } from '@/lib/chains'
 
-/** The single-fit tab grid — the inner navigation level of the Explore
- *  workspace. Its tab set depends on the fit *kind*: a posterior (sampling) fit
- *  gets the forest/traces/diagnostics view; an MLE ('scout') fit gets the
- *  point-estimate + starts view. Both reuse the Source (and Quantities) tabs. */
-function ResultsTabs({ run }: { run: RunSummary }) {
-  return run.fit_kind === 'mle' ? (
-    <MleTabs run={run} />
-  ) : (
-    <PosteriorTabs run={run} />
-  )
+/** Per-run queries whose contents grow while a fit is live (unlike static
+ *  model/source artifacts or endpoints that carry their own refetchInterval). */
+const LIVE_RUN_QUERY_KEYS = new Set([
+  'run',
+  'posterior',
+  'draws',
+  'traces',
+  'diagnostics',
+  'prior-posterior',
+])
+
+/** Map legacy tab names to their current values (`restarts` → `starts`). */
+function normalizeTab(tab: string): string {
+  return tab === 'restarts' ? 'starts' : tab
 }
 
-/** The chain and warm-up controls the Posterior / Prior / Pair / Traces /
- *  Diagnostics tabs share, and IF2's Traces and Pair tabs too. */
-function useChainControls(run: RunSummary): ChainControls {
-  const detail = useRun(run.run_id)
+/** Remembered tab for a fit family, falling back to pre-family storage keys. */
+function loadFamilyTab(family: FitFamily, fallback: string): string {
+  const saved = loadJson<string | null>(`explore:tab:${family}`, null)
+  if (saved) return normalizeTab(saved)
+  const legacyKey = family === 'posterior' ? 'explore:tab' : 'explore:mle-tab'
+  const legacy = loadJson<string | null>(legacyKey, null)
+  return normalizeTab(legacy ?? fallback)
+}
+
+/** The chain and warm-up controls shared across tabs that read per-chain draws
+ *  or traces (posterior fits and IF2's Traces/Pair tabs). Keyed per run via
+ *  `<ResultsTabs key={run.run_id} />` so state initializes synchronously from
+ *  localStorage on the first render of a new run with no stale-state flash. */
+function useChainControls(
+  run: RunSummary,
+  detail: RunDetail | undefined,
+  enabled: boolean,
+): ChainControls {
   // Chain exclusion and warm-up are both properties of the RUN — a stuck chain
   // is stuck everywhere, and how much of a chain is burn-in is a fact about the
   // sampling, not about the view looking at it. Both are shared across the
@@ -48,23 +68,20 @@ function useChainControls(run: RunSummary): ChainControls {
   // so a cutoff chosen while reading the traces is the cutoff the forest and
   // the diagnostics then summarise. Held per tab, they disagreed silently: two
   // tabs reporting different R̂ for one fit, neither saying which draws it used.
-  // Persisted per run and reloaded on a run switch, so a page reload (or coming
-  // back to a run later) keeps the chains you dropped. `excluded` empty = all in.
   //
   // Use the run's REAL chain ids (camdl numbers from 0) — synthesizing ids
   // would mislabel the checkboxes whenever a chain is missing from the run, and
   // an id that is not a real chain could never match the include-list sent to
   // the backend.
   const chainIds = useMemo(
-    () => [...run.chain_ids].sort((a, b) => a - b),
-    [run.chain_ids],
+    () => (enabled ? [...run.chain_ids].sort((a, b) => a - b) : []),
+    [enabled, run.chain_ids],
   )
-  const [excludedChains, setExcludedChains] = useState<Set<number>>(
-    () => new Set(loadJson(excludedChainsKey(run.run_id), [] as number[])),
+  const [excludedChains, setExcludedChains] = useState<Set<number>>(() =>
+    enabled
+      ? new Set(loadJson(excludedChainsKey(run.run_id), [] as number[]))
+      : new Set(),
   )
-  useEffect(() => {
-    setExcludedChains(new Set(loadJson(excludedChainsKey(run.run_id), [] as number[])))
-  }, [run.run_id])
   const commitExcluded = (next: Set<number>) => {
     saveJson(excludedChainsKey(run.run_id), [...next])
     return next
@@ -83,11 +100,8 @@ function useChainControls(run: RunSummary): ChainControls {
   // `null` until the user moves the slider: the run's declared warm-up, which
   // is the cutoff camdl's own numbers use.
   const [warmupPct, setWarmupPct] = useState<WarmupSetting>(() =>
-    loadJson<WarmupSetting>(warmupKey(run.run_id), null),
+    enabled ? loadJson<WarmupSetting>(warmupKey(run.run_id), null) : null,
   )
-  useEffect(() => {
-    setWarmupPct(loadJson<WarmupSetting>(warmupKey(run.run_id), null))
-  }, [run.run_id])
   const onWarmupPct = (pct: WarmupSetting) => {
     saveJson(warmupKey(run.run_id), pct)
     setWarmupPct(pct)
@@ -99,46 +113,84 @@ function useChainControls(run: RunSummary): ChainControls {
     onToggleChain,
     onResetChains,
     onSetExcludedChains,
-    deadChainIds: detail.data?.dead_chain_ids ?? [],
-    frozenChainIds: detail.data?.frozen_chain_ids ?? [],
+    deadChainIds: detail?.dead_chain_ids ?? [],
+    frozenChainIds: detail?.frozen_chain_ids ?? [],
     warmupPct,
     onWarmupPct,
-    warmupDeclaredPct: detail.data?.declared_warmup_pct ?? null,
+    warmupDeclaredPct: detail?.declared_warmup_pct ?? null,
   }
 }
 
-/** MLE fit view: the point estimate and the multi-start diagnostic. */
-function MleTabs({ run }: { run: RunSummary }) {
+/** The single-fit tab grid — the inner navigation level of the Explore
+ *  workspace. Driven by the run's backend-declared `capabilities` so posterior,
+ *  IF2, and optimizer fits share one layout and reading order. */
+function ResultsTabs({
+  run,
+  initialTab,
+  linkFailed = false,
+}: {
+  run: RunSummary
+  initialTab?: string
+  linkFailed?: boolean
+}) {
   const detail = useRun(run.run_id)
-  // IF2 streams per-iteration traces, so its Traces and Pair tabs take the
-  // same chain and warm-up controls as a sampler's.
-  const chainProps = useChainControls(run)
-  const hasQuantities = (detail.data?.available_quantities?.length ?? 0) > 0
+  const capabilities = detail.data?.capabilities ?? run.capabilities
+  const family = detail.data?.fit_family ?? run.fit_family
+  const isIf2 = family === 'if2'
 
-  const tabs = [
-    { value: 'estimate', label: 'Estimate' },
-    { value: 'starts', label: 'Starts' },
-    ...(run.algorithm === 'if2'
-      ? [
-          { value: 'traces', label: 'Traces' },
-          { value: 'pair', label: 'Pair' },
-        ]
-      : []),
-    ...(hasQuantities ? [{ value: 'quantities', label: 'Quantities' }] : []),
-    { value: 'source', label: 'Model' },
-  ]
-  // `restarts` is the tab's former name; links and saved choices made under it
-  // open the Starts tab.
-  const [tab, setTab] = useState<string>(() => {
-    const t = readDeepLink().tab ?? loadJson('explore:mle-tab', 'estimate')
-    return t === 'restarts' ? 'starts' : t
-  })
-  const activeTab = tabs.some((t) => t.value === tab) ? tab : 'estimate'
+  const needsChainControls =
+    capabilities.traces ||
+    capabilities.pair ||
+    capabilities.posterior ||
+    (capabilities.diagnostics && family === 'posterior')
+  const chainProps = useChainControls(run, detail.data, needsChainControls)
+
+  // Ordered as a fit is actually read: point/posterior estimates, multi-start
+  // landscape, prior-to-posterior shift, joint geometry, iteration traces,
+  // diagnostics, predict-derived outputs, then the model itself as reference.
+  const tabs = useMemo(
+    () => [
+      ...(capabilities.posterior ? [{ value: 'posterior', label: 'Posterior' }] : []),
+      ...(capabilities.estimate ? [{ value: 'estimate', label: 'Estimate' }] : []),
+      ...(capabilities.starts ? [{ value: 'starts', label: 'Starts' }] : []),
+      ...(capabilities.prior ? [{ value: 'prior', label: 'Prior' }] : []),
+      ...(capabilities.pair ? [{ value: 'pair', label: 'Pair' }] : []),
+      ...(capabilities.traces ? [{ value: 'traces', label: 'Traces' }] : []),
+      ...(capabilities.diagnostics ? [{ value: 'diagnostics', label: 'Diagnostics' }] : []),
+      ...(capabilities.predictive ? [{ value: 'predictive', label: 'Predictive' }] : []),
+      ...(capabilities.quantities ? [{ value: 'quantities', label: 'Quantities' }] : []),
+      ...(capabilities.model ? [{ value: 'source', label: 'Model' }] : []),
+    ],
+    [capabilities],
+  )
+
+  const defaultTab = tabs[0]?.value ?? 'source'
+
+  // Persist tab choice per fit family; honour an explicit initial deep-link
+  // `?tab=` on mount, and fall back cleanly when a stored tab isn't available
+  // on this run so we never land on an empty panel.
+  const [tab, setTab] = useState<string>(() =>
+    initialTab ? normalizeTab(initialTab) : loadFamilyTab(family, defaultTab),
+  )
+  const activeTab = tabs.some((t) => t.value === tab) ? tab : defaultTab
+
   const onTab = (v: string) => {
-    saveJson('explore:mle-tab', v)
+    saveJson(`explore:tab:${family}`, v)
     writeDeepLink({ tab: v })
     setTab(v)
   }
+
+  // Keep `?tab=` in sync with what is actually shown — e.g. switching from a
+  // Bayesian `?tab=diagnostics` to an optimizer run rewrites `?tab=estimate`.
+  // Wait for `detail` before overwriting `?tab=quantities`, since `quantities`
+  // capability is only finalised once `RunDetail` arrives.
+  useEffect(() => {
+    if (linkFailed) return
+    if (tab === 'quantities' && detail.isPending) return
+    if (readDeepLink().tab !== activeTab) {
+      writeDeepLink({ tab: activeTab })
+    }
+  }, [activeTab, linkFailed, tab, detail.isPending])
 
   return (
     <Tabs value={activeTab} onValueChange={onTab} className="w-full">
@@ -149,106 +201,61 @@ function MleTabs({ run }: { run: RunSummary }) {
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsContent value="estimate">
-        <EstimateTab runId={run.run_id} status={run.status} />
-      </TabsContent>
-      <TabsContent value="starts">
-        <StartsTab runId={run.run_id} status={run.status} />
-      </TabsContent>
-      {run.algorithm === 'if2' && (
-        <>
-          <TabsContent value="traces">
-            <TracesTab runId={run.run_id} if2 {...chainProps} />
-          </TabsContent>
-          <TabsContent value="pair">
-            <PairTab runId={run.run_id} if2 {...chainProps} />
-          </TabsContent>
-        </>
+
+      {capabilities.posterior && (
+        <TabsContent value="posterior">
+          <PosteriorTab runId={run.run_id} {...chainProps} />
+        </TabsContent>
       )}
-      {hasQuantities && (
+      {capabilities.estimate && (
+        <TabsContent value="estimate">
+          <EstimateTab runId={run.run_id} status={run.status} />
+        </TabsContent>
+      )}
+      {capabilities.starts && (
+        <TabsContent value="starts">
+          <StartsTab runId={run.run_id} status={run.status} />
+        </TabsContent>
+      )}
+      {capabilities.prior && (
+        <TabsContent value="prior">
+          <PriorTab runId={run.run_id} {...chainProps} />
+        </TabsContent>
+      )}
+      {capabilities.pair && (
+        <TabsContent value="pair">
+          <PairTab runId={run.run_id} if2={isIf2} {...chainProps} />
+        </TabsContent>
+      )}
+      {capabilities.traces && (
+        <TabsContent value="traces">
+          <TracesTab runId={run.run_id} if2={isIf2} {...chainProps} />
+        </TabsContent>
+      )}
+      {capabilities.diagnostics && (
+        <TabsContent value="diagnostics">
+          {isIf2 ? (
+            <If2DiagnosticsTab runId={run.run_id} status={run.status} />
+          ) : (
+            <DiagnosticsTab runId={run.run_id} {...chainProps} />
+          )}
+        </TabsContent>
+      )}
+      {capabilities.predictive && (
+        <TabsContent value="predictive">
+          <PredictiveTab runId={run.run_id} />
+        </TabsContent>
+      )}
+      {capabilities.quantities && (
         <TabsContent value="quantities">
           <QuantitiesTab runId={run.run_id} />
         </TabsContent>
       )}
-      <TabsContent value="source">
-        <SourceTab runId={run.run_id} />
-      </TabsContent>
-    </Tabs>
-  )
-}
-
-/** Posterior (sampling) fit view: the forest, pair, traces, diagnostics tabs. */
-function PosteriorTabs({ run }: { run: RunSummary }) {
-  const detail = useRun(run.run_id)
-  const hasQuantities =
-    (detail.data?.available_quantities?.length ?? 0) > 0
-
-  const chainProps = useChainControls(run)
-
-  // Ordered as a fit is actually read: the estimates, what the data did to the
-  // priors, how the parameters interact, what the chains did, whether any of it
-  // can be trusted — then the predict-derived outputs, then the model itself as
-  // the reference you drop back to.
-  const tabs = [
-    { value: 'posterior', label: 'Posterior' },
-    { value: 'prior', label: 'Prior' },
-    { value: 'pair', label: 'Pair' },
-    { value: 'traces', label: 'Traces' },
-    { value: 'diagnostics', label: 'Diagnostics' },
-    { value: 'predictive', label: 'Predictive' },
-    ...(hasQuantities ? [{ value: 'quantities', label: 'Quantities' }] : []),
-    { value: 'source', label: 'Model' },
-  ]
-
-  // Persist the active tab across reloads, but fall back to Posterior if the
-  // stored tab isn't available for this run (e.g. Quantities on a run without a
-  // sidecar) so we never land on an empty panel.
-  const [tab, setTab] = useState<string>(
-    () => readDeepLink().tab ?? loadJson('explore:tab', 'posterior'),
-  )
-  const activeTab = tabs.some((t) => t.value === tab) ? tab : 'posterior'
-  const onTab = (v: string) => {
-    saveJson('explore:tab', v)
-    writeDeepLink({ tab: v })
-    setTab(v)
-  }
-
-  return (
-    <Tabs value={activeTab} onValueChange={onTab} className="w-full">
-      <TabsList>
-        {tabs.map((tab) => (
-          <TabsTrigger key={tab.value} value={tab.value}>
-            {tab.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-
-      <TabsContent value="posterior">
-        <PosteriorTab runId={run.run_id} {...chainProps} />
-      </TabsContent>
-      <TabsContent value="prior">
-        <PriorTab runId={run.run_id} {...chainProps} />
-      </TabsContent>
-      <TabsContent value="pair">
-        <PairTab runId={run.run_id} {...chainProps} />
-      </TabsContent>
-      <TabsContent value="predictive">
-        <PredictiveTab runId={run.run_id} />
-      </TabsContent>
-      {hasQuantities && (
-        <TabsContent value="quantities">
-          <QuantitiesTab runId={run.run_id} />
+      {capabilities.model && (
+        <TabsContent value="source">
+          <SourceTab runId={run.run_id} />
         </TabsContent>
       )}
-      <TabsContent value="traces">
-        <TracesTab runId={run.run_id} {...chainProps} />
-      </TabsContent>
-      <TabsContent value="diagnostics">
-        <DiagnosticsTab runId={run.run_id} {...chainProps} />
-      </TabsContent>
-      <TabsContent value="source">
-        <SourceTab runId={run.run_id} />
-      </TabsContent>
     </Tabs>
   )
 }
@@ -276,10 +283,12 @@ export function ExploreWorkspace() {
   const lastViewed = useRef<string | undefined>(
     loadJson<string | undefined>('explore:run', undefined),
   )
-  // A `?run=` token, frozen at mount for the same reason as the landing choice:
-  // the URL is rewritten as the reader navigates, so re-reading it later would
-  // make the link follow them instead of the other way round.
+  // A `?run=` token (and optional initial `?tab=`), frozen at mount for the
+  // same reason as the landing choice: the URL is rewritten as the reader
+  // navigates, so re-reading it later would make the link follow them instead
+  // of the other way round.
   const linkToken = useRef<string | undefined>(readDeepLink().run)
+  const linkTab = useRef<string | undefined>(readDeepLink().tab)
   // Picking a fit by hand answers a link that could not be followed.
   const [linkDismissed, setLinkDismissed] = useState(false)
   const linkResolution: RunResolution | null = useMemo(
@@ -348,12 +357,16 @@ export function ExploreWorkspace() {
       ? selected.run_id
       : undefined
   useEffect(() => {
-    if (!liveId) return
+    if (DEMO || !liveId) return
     const t = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       queryClient.invalidateQueries({ queryKey: ['runs'] })
       queryClient.invalidateQueries({
         predicate: (q) =>
-          Array.isArray(q.queryKey) && q.queryKey.includes(liveId),
+          Array.isArray(q.queryKey) &&
+          typeof q.queryKey[0] === 'string' &&
+          LIVE_RUN_QUERY_KEYS.has(q.queryKey[0]) &&
+          q.queryKey[1] === liveId,
       })
     }, 5000)
     return () => clearInterval(t)
@@ -365,6 +378,7 @@ export function ExploreWorkspace() {
         runs={runs}
         value={selected?.run_id}
         onChange={(id) => {
+          linkTab.current = undefined
           setLinkDismissed(true)
           setPickedId(id)
         }}
@@ -400,7 +414,12 @@ export function ExploreWorkspace() {
           }
         />
       ) : selected ? (
-        <ResultsTabs run={selected} />
+        <ResultsTabs
+          key={selected.run_id}
+          run={selected}
+          initialTab={linkTab.current}
+          linkFailed={linkFailed}
+        />
       ) : null}
     </div>
   )

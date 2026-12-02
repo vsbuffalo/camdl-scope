@@ -93,8 +93,12 @@ function Ticker({ run }: { run: RunSummary }) {
         {run.algorithm}/{run.backend}
       </span>
       {sep}
-      {run.fit_kind === 'mle' ? (
-        <span className="uppercase">MLE</span>
+      {run.fit_family === 'optimizer' ? (
+        run.n_chains > 0 ? (
+          <span className="tabular-nums">{run.n_chains} STARTS</span>
+        ) : (
+          <span className="uppercase">MLE</span>
+        )
       ) : (
         <span className="tabular-nums">{run.n_chains} CHAINS</span>
       )}
@@ -142,7 +146,7 @@ function ProgressBlurb({ run }: { run: RunSummary }) {
   // starts that converge early never reach the budget, so a bar would sit low
   // until the run ends. Say what the number is and draw no bar; the Estimate and
   // Starts tabs say how many starts have finished.
-  const optimizer = run.fit_kind === 'mle'
+  const optimizer = run.fit_family === 'optimizer'
   const pct = live && !optimizer ? (p?.pct ?? sweepPct) : null
 
   const counter =

@@ -1,7 +1,8 @@
 """Particle-filter health, per sampler.
 
-The two samplers fail in different ways and expose different evidence, so this
-reports different things for each rather than a lowest-common-denominator table.
+The particle methods fail in different ways and expose different evidence, so
+this reports different things for each rather than a lowest-common-denominator
+table.
 
 **PGAS** runs a conditional SMC sweep and keeps one conditioned path. Its
 failure is a path that stops being replaced: the chain still moves in θ while
@@ -29,15 +30,24 @@ That is visible in the ``accepted`` column as the longest rejection run, which
 is reported here alongside the plain acceptance rate — a healthy-looking 20%
 acceptance can still hide a single stall covering a third of the chain.
 
+**IF2** optimizes θ by iterated filtering and evaluates each chain's final
+candidate with a clean particle filter at the end of the run, writing per-chain
+``ess_min``, ``ess_mean``, ``ess_min_step``, and ``n_neg_inf_incr`` into
+``chain_evaluations.tsv``.
+
 Pure functions over a :class:`RunState`.
 """
 
 from __future__ import annotations
 
+import math
+import tomllib
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
+from . import if2
 from .state import RunState
 
 #: camdl writes renewal in ten equal bins over the substeps (gh#688).
@@ -70,7 +80,7 @@ class HealthStat:
 class ParticleHealth:
     """What this fit's sampler exposes about its particle filter."""
 
-    method: str  # "pgas" | "pmmh" | "" (unknown)
+    method: str  # "pgas" | "pmmh" | "if2" | "" (unknown)
     available: bool
     reason: str | None = None
     particles: int | None = None
@@ -83,6 +93,10 @@ class ParticleHealth:
     renewal_by_chain: dict[int, float] = field(default_factory=dict)
     #: Longest run of consecutive rejections, per chain (PMMH).
     longest_stall_by_chain: dict[int, int] = field(default_factory=dict)
+    #: Per-chain minimum particle-filter ESS at clean-eval (IF2).
+    ess_min_by_chain: dict[int, float] = field(default_factory=dict)
+    #: Per-chain mean particle-filter ESS at clean-eval (IF2).
+    ess_mean_by_chain: dict[int, float] = field(default_factory=dict)
 
 
 def _pool(rs: RunState, col: str, cutoff: int) -> np.ndarray:
@@ -299,13 +313,217 @@ def _pmmh(rs: RunState, cutoff: int, particles: int | None) -> ParticleHealth:
     )
 
 
+def _read_mle_provenance(leaf_dir: Path) -> dict[str, object]:
+    """Read ``[provenance]`` from ``mle_params.toml`` when present, else ``{}``."""
+    path = leaf_dir / "mle_params.toml"
+    if not path.is_file():
+        return {}
+    try:
+        obj = tomllib.loads(path.read_text())
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return {}
+    prov = obj.get("provenance") if isinstance(obj, dict) else None
+    return prov if isinstance(prov, dict) else {}
+
+
+def _opt_int(x: object) -> int | None:
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, int):
+        return x
+    if isinstance(x, float) and math.isfinite(x) and x.is_integer():
+        return int(x)
+    return None
+
+
+def _if2(rs: RunState, particles: int | None) -> ParticleHealth:
+    leaf_raw = getattr(rs.meta, "leaf_dir", None)
+    leaf_dir = Path(leaf_raw) if leaf_raw is not None else None
+
+    evals: list[if2.If2ChainEval] = []
+    fit_state: if2.If2FitState | None = None
+    prov: dict[str, object] = {}
+    if leaf_dir is not None:
+        evals = if2.read_chain_evals(leaf_dir)
+        fit_state = if2.read_fit_state(leaf_dir)
+        prov = _read_mle_provenance(leaf_dir)
+
+    eval_particles: int | None = None
+    n_replicates: int | None = None
+    if fit_state is not None and fit_state.resolved_loglik_eval is not None:
+        eval_particles = fit_state.resolved_loglik_eval.n_particles
+        n_replicates = fit_state.resolved_loglik_eval.n_replicates
+    if eval_particles is None:
+        eval_particles = _opt_int(prov.get("n_particles"))
+
+    ess_min_by_chain = {
+        e.chain: e.ess_min for e in evals if e.ess_min is not None
+    }
+    ess_mean_by_chain = {
+        e.chain: e.ess_mean for e in evals if e.ess_mean is not None
+    }
+
+    stats: list[HealthStat] = []
+    if evals:
+        winner_cid = (
+            fit_state.best_chain
+            if fit_state is not None and fit_state.best_chain is not None
+            else _opt_int(prov.get("chain"))
+        )
+        winner = (
+            next((e for e in evals if e.chain == winner_cid), None)
+            if winner_cid is not None
+            else None
+        )
+        if winner is None:
+            finite_evals = [e for e in evals if e.loglik is not None]
+            if finite_evals:
+                winner = max(
+                    finite_evals, key=lambda e: (e.loglik or -math.inf, -e.chain)
+                )
+            else:
+                winner = evals[0]
+
+        ess_min_val = winner.ess_min
+        if ess_min_val is None and ess_min_by_chain:
+            ess_min_val = min(ess_min_by_chain.values())
+        if ess_min_val is not None:
+            stats.append(
+                HealthStat(
+                    key="ess_min",
+                    label="min ESS at MLE",
+                    value=float(ess_min_val),
+                    unit="",
+                    note=(
+                        "Minimum particle-filter effective sample size across "
+                        "observation steps at the clean-eval winning θ̂. Severe "
+                        "drops signal weight collapse at an observation step."
+                    ),
+                )
+            )
+
+        ess_mean_val = winner.ess_mean
+        if ess_mean_val is None and ess_mean_by_chain:
+            ess_mean_val = sum(ess_mean_by_chain.values()) / len(ess_mean_by_chain)
+        if ess_mean_val is not None:
+            stats.append(
+                HealthStat(
+                    key="ess_mean",
+                    label="mean ESS at MLE",
+                    value=float(ess_mean_val),
+                    unit="",
+                    note=(
+                        "Mean particle-filter effective sample size over "
+                        "observation steps at the clean-eval winning θ̂."
+                    ),
+                )
+            )
+
+        ess_min_step_val = winner.ess_min_step
+        if ess_min_step_val is None:
+            step_candidates = [
+                e for e in evals if e.ess_min_step is not None
+            ]
+            if step_candidates:
+                worst = min(
+                    step_candidates,
+                    key=lambda e: (
+                        e.ess_min if e.ess_min is not None else math.inf,
+                        e.chain,
+                    ),
+                )
+                ess_min_step_val = worst.ess_min_step
+        if ess_min_step_val is not None:
+            stats.append(
+                HealthStat(
+                    key="ess_min_step",
+                    label="lowest ESS obs step",
+                    value=float(ess_min_step_val),
+                    unit="",
+                    note=(
+                        "0-based observation index where particle weight "
+                        "collapse was worst during clean-eval at θ̂."
+                    ),
+                )
+            )
+
+        neg_inf_vals = [
+            e.n_neg_inf_incr for e in evals if e.n_neg_inf_incr is not None
+        ]
+        if neg_inf_vals:
+            stats.append(
+                HealthStat(
+                    key="n_neg_inf_incr",
+                    label="−∞ obs increments",
+                    value=float(sum(neg_inf_vals)),
+                    unit="",
+                    note=(
+                        "Total observation increments with −∞ log-likelihood "
+                        "across clean-eval chains (all particles received zero "
+                        "likelihood weight at an observation)."
+                    ),
+                )
+            )
+
+    if eval_particles is not None:
+        rep_note = (
+            f" ({n_replicates} replicates)"
+            if n_replicates is not None
+            else ""
+        )
+        stats.append(
+            HealthStat(
+                key="eval_particles",
+                label="eval particles",
+                value=float(eval_particles),
+                unit="",
+                note=(
+                    f"Particle count per clean-eval replicate{rep_note} used "
+                    f"to score each chain's final θ̂."
+                ),
+            )
+        )
+
+    if particles is not None:
+        stats.append(
+            HealthStat(
+                key="particles",
+                label="IF2 swarm particles",
+                value=float(particles),
+                unit="",
+                note=(
+                    "In-run IF2 swarm particle count per iteration, from the "
+                    "fit config."
+                ),
+            )
+        )
+
+    return ParticleHealth(
+        method="if2",
+        available=bool(stats),
+        reason=(
+            None
+            if evals
+            else "IF2 particle filter ESS is written when clean-eval finishes at the end of the run."
+        ),
+        particles=particles if particles is not None else eval_particles,
+        stats=stats,
+        ess_min_by_chain=ess_min_by_chain,
+        ess_mean_by_chain=ess_mean_by_chain,
+    )
+
+
 def particle_health(rs: RunState, cutoff: int) -> ParticleHealth:
     """Filter health for whichever sampler ran, or a stated reason there is none."""
     meta = rs.meta
     algo = (getattr(meta, "algorithm", "") or "").lower()
     cfg = getattr(meta, "algorithm_config", {}) or {}
     raw = cfg.get("particles")
-    particles = int(raw) if isinstance(raw, (int, float)) else None
+    particles = (
+        int(raw)
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool)
+        else None
+    )
 
     if algo == "pgas":
         return _pgas(rs, cutoff, particles)
@@ -313,6 +531,8 @@ def particle_health(rs: RunState, cutoff: int) -> ParticleHealth:
     # ODE likelihood, so it has no particle filter to report on.
     if algo == "pmmh":
         return _pmmh(rs, cutoff, particles)
+    if algo == "if2":
+        return _if2(rs, particles)
     return ParticleHealth(
         method=algo,
         available=False,

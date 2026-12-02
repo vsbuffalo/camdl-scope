@@ -45,6 +45,12 @@ class MleRestart:
     n_evals: int  # objective evaluations spent; 0 when not written
     # This start's optimum, per estimated parameter (None: absent or non-finite).
     values: dict[str, float | None] = field(default_factory=dict)
+    # IF2 clean particle-filter evaluation telemetry (None for NLopt starts).
+    se: float | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
+    ess_min_step: int | None = None
+    n_neg_inf_incr: int | None = None
 
     @property
     def hit_maxeval(self) -> bool:
@@ -107,6 +113,13 @@ class MleFit:
     #: While provisional, the estimate comes from a search still running (its
     #: best point so far beats every finished start), not a finished one.
     provisional_from_running: bool = False
+    #: Clean-evaluation provenance (IF2): MC standard error of loglik, evaluation
+    #: particle count, and particle-filter ESS statistics from ``mle_params.toml``
+    #: ``[provenance]`` (or the winning restart for older finished IF2 runs).
+    loglik_sd: float | None = None
+    eval_particles: int | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
 
     @property
     def n_maxeval(self) -> int:
@@ -133,6 +146,45 @@ def _int(x: object) -> int:
         return int(float(x))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return 0
+
+
+def _opt_int(x: object, *, min_value: int | None = None) -> int | None:
+    """Parse an optional integer field; returns ``None`` on missing, empty,
+    boolean, non-integer, or below ``min_value`` (e.g. camdl's ``-1`` sentinel)."""
+    if x is None or isinstance(x, bool):
+        return None
+    if isinstance(x, int):
+        v = x
+    elif isinstance(x, float):
+        if not math.isfinite(x) or not x.is_integer():
+            return None
+        v = int(x)
+    elif isinstance(x, str):
+        s = x.strip()
+        if not s:
+            return None
+        try:
+            v = int(s)
+        except ValueError:
+            return None
+    else:
+        return None
+    if min_value is not None and v < min_value:
+        return None
+    return v
+
+
+def is_at_bound(value: float | None, bounds: tuple[float, float] | None) -> bool:
+    """Whether a point estimate sits at either edge of a finite box constraint."""
+    if value is None or bounds is None or not math.isfinite(value):
+        return False
+    lo, hi = bounds
+    if not (math.isfinite(lo) and math.isfinite(hi)):
+        return False
+    return (
+        abs(value - lo) <= 1e-6 * (abs(lo) + 1.0)
+        or abs(value - hi) <= 1e-6 * (abs(hi) + 1.0)
+    )
 
 
 #: The per-restart table, newest name first. camdl renamed
@@ -191,17 +243,25 @@ def _restarts(seed_dir: Path, estimated: list[str], *, live: bool) -> list[MleRe
     p = _restart_table(seed_dir)
     if p is None:
         return []
-    out = [
-        MleRestart(
-            chain=_int(row.get("chain")),
-            loglik=_finite(row.get("loglik")) or FAILED_LOGLIK,
-            status=row.get("status", "") or "",
-            n_evals=_int(row.get("n_evals")),
-            values={name: _finite(row.get(name)) for name in estimated},
+    out: list[MleRestart] = []
+    for row in read_restart_rows(p, live=live):
+        if "loglik" not in row:
+            continue
+        ll = _finite(row.get("loglik"))
+        out.append(
+            MleRestart(
+                chain=_int(row.get("chain")),
+                loglik=FAILED_LOGLIK if ll is None else ll,
+                status=row.get("status", "") or "",
+                n_evals=_int(row.get("n_evals")),
+                values={name: _finite(row.get(name)) for name in estimated},
+                se=_finite(row.get("se")),
+                ess_mean=_finite(row.get("ess_mean")),
+                ess_min=_finite(row.get("ess_min")),
+                ess_min_step=_opt_int(row.get("ess_min_step"), min_value=0),
+                n_neg_inf_incr=_opt_int(row.get("n_neg_inf_incr")),
+            )
         )
-        for row in read_restart_rows(p, live=live)
-        if "loglik" in row
-    ]
     # Best first; chain id breaks ties so the order does not depend on which
     # start happened to finish first.
     out.sort(key=lambda r: (-r.loglik, r.chain))
@@ -252,6 +312,10 @@ def read_mle(
     converged = [r for r in restarts if r.loglik > FAILED_LOGLIK]
     searches = read_opt_trace(seed_dir, estimated, live=provisional)
     from_running = False
+    loglik_sd: float | None = None
+    eval_particles: int | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
 
     if provisional:
         best = converged[0] if converged else None
@@ -260,8 +324,14 @@ def read_mle(
         # A search still running may already be past every finished start.
         finished = {r.chain for r in restarts}
         running = [t for t in searches if t.chain not in finished and t.best_loglik is not None]
-        lead = max(running, key=lambda t: t.best_loglik or -math.inf, default=None)
-        if lead is not None and (loglik is None or (lead.best_loglik or -math.inf) > loglik):
+        lead = max(
+            running,
+            key=lambda t: t.best_loglik if t.best_loglik is not None else -math.inf,
+            default=None,
+        )
+        if lead is not None and lead.best_loglik is not None and (
+            loglik is None or lead.best_loglik > loglik
+        ):
             values, loglik, from_running = dict(lead.best_values), lead.best_loglik, True
     else:
         try:
@@ -275,6 +345,18 @@ def read_mle(
             if k != "provenance" and isinstance(v, (int, float))
         }
         loglik = _finite(prov.get("log_likelihood"))
+        loglik_sd = _finite(prov.get("loglik_sd"))
+        eval_particles = _opt_int(prov.get("n_particles"), min_value=1)
+        ess_mean = _finite(prov.get("ess_mean"))
+        ess_min = _finite(prov.get("ess_min"))
+        if converged:
+            winner = converged[0]
+            if loglik_sd is None:
+                loglik_sd = winner.se
+            if ess_mean is None:
+                ess_mean = winner.ess_mean
+            if ess_min is None:
+                ess_min = winner.ess_min
 
     spread: dict[str, tuple[float, float]] = {}
     for p in estimated:
@@ -301,4 +383,8 @@ def read_mle(
         n_expected=n_expected,
         searches=searches,
         provisional_from_running=from_running,
+        loglik_sd=loglik_sd,
+        eval_particles=eval_particles,
+        ess_mean=ess_mean,
+        ess_min=ess_min,
     )

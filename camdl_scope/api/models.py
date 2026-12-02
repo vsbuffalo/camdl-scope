@@ -18,6 +18,27 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+FitFamily = Literal["posterior", "if2", "optimizer"]
+FitKind = Literal["posterior", "mle"]
+RunStatus = Literal["running", "warming", "done", "failed", "stalled"]
+VerdictStatus = Literal["ok", "warn", "error", "neutral"]
+
+
+class RunCapabilitiesModel(BaseModel):
+    """Which analytical views a run supports, derived from its ``fit_family``
+    and discovered artifacts (predictions, derived quantities)."""
+
+    posterior: bool = False
+    prior: bool = False
+    estimate: bool = False
+    starts: bool = False
+    traces: bool = False
+    pair: bool = False
+    diagnostics: bool = False
+    predictive: bool = False
+    quantities: bool = False
+    model: bool = True
+
 
 class VerdictModel(BaseModel):
     """camdl's verdict on a method leaf, as camdl persisted it. ``kind`` is
@@ -30,7 +51,7 @@ class VerdictModel(BaseModel):
     be ``inf`` or ``NaN``."""
 
     kind: str
-    status: str
+    status: VerdictStatus
     text: str
     max_rhat: str | None = None
     param: str | None = None
@@ -240,11 +261,13 @@ class RunSummary(BaseModel):
     model: str
     algorithm: str
     backend: str
-    status: str
+    status: RunStatus
     # How the fit summarizes, and thus which display it gets: "posterior" (chains
     # → the forest/traces/diagnostics view) or "mle" (a point estimate → the
     # estimate/restarts view). Drives the kind-specific tab set in the UI.
-    fit_kind: str = "posterior"
+    fit_kind: FitKind = "posterior"
+    fit_family: FitFamily = "posterior"
+    capabilities: RunCapabilitiesModel = Field(default_factory=RunCapabilitiesModel)
     n_chains: int
     # The run's actual chain ids, ascending (camdl numbers them from 1, not 0).
     # The authority for the chain selector so its labels/colours and its
@@ -339,8 +362,10 @@ class RunDetail(BaseModel):
     model: str
     algorithm: str
     backend: str
-    status: str
-    fit_kind: str = "posterior"  # "posterior" | "mle" — see RunSummary.fit_kind
+    status: RunStatus
+    fit_kind: FitKind = "posterior"  # "posterior" | "mle" — see RunSummary.fit_kind
+    fit_family: FitFamily = "posterior"
+    capabilities: RunCapabilitiesModel = Field(default_factory=RunCapabilitiesModel)
     n_chains: int
     #: Chains that produced no draws and never will (camdl's ``bad_init`` skip).
     #: Carried here as well as on the diagnostics response so any tab with a
@@ -942,6 +967,8 @@ class ParticleHealthModel(BaseModel):
     renewal_profile: list[float] = []
     renewal_by_chain: dict[str, float] = {}
     longest_stall_by_chain: dict[str, int] = {}
+    ess_min_by_chain: dict[str, float] = {}
+    ess_mean_by_chain: dict[str, float] = {}
 
 
 class ParamDiagnostic(BaseModel):
@@ -1190,6 +1217,7 @@ class MleParam(BaseModel):
     value: float | None
     restart_lo: float | None = None
     restart_hi: float | None = None
+    at_bound: bool = False
 
 
 class MleRestart(BaseModel):
@@ -1205,6 +1233,12 @@ class MleRestart(BaseModel):
     hit_maxeval: bool = False
     #: This start's optimum per estimated parameter (null: absent or non-finite).
     values: dict[str, float | None] = {}
+    #: IF2 clean particle-filter evaluation telemetry (null for NLopt starts).
+    se: float | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
+    ess_min_step: int | None = None
+    n_neg_inf_incr: int | None = None
 
 
 class MleSearch(BaseModel):
@@ -1258,6 +1292,12 @@ class MleResponse(BaseModel):
     # (fit_state.toml); null when not recorded.
     chain_logliks: ChainLoglikModel | None = None
     chain_logliks_error: str | None = None
+    #: Clean-evaluation provenance (IF2): MC standard error, evaluation particle
+    #: count, and particle-filter ESS statistics at the winning θ̂.
+    loglik_sd: float | None = None
+    eval_particles: int | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
 
 
 class ProfileSummary(BaseModel):
@@ -1475,3 +1515,109 @@ class If2ProgressResponse(BaseModel):
     n_iterations: int | None = None
     params: list[str]
     chains: list[If2ChainProgress]
+
+
+# --- IF2 diagnostics tab -----------------------------------------------------
+
+
+class DtLadderEntryModel(BaseModel):
+    """One step-size point of camdl's IF2 dt-sensitivity check ladder."""
+
+    dt: float
+    loglik: float | None = None
+    se: float | None = None
+
+
+class DtCheckModel(BaseModel):
+    """camdl's dt-sensitivity check persisted in ``fit_state.toml``."""
+
+    verdict: str
+    ladder: list[DtLadderEntryModel] = []
+    leg1_delta_nats: float | None = None
+    leg2_delta_nats: float | None = None
+    threshold_nats: float | None = None
+    threshold_se_aware_nats: float | None = None
+    pf_se_inflation: bool = False
+    notes: str = ""
+
+
+class If2GateConfigModel(BaseModel):
+    """Resolved IF2 convergence gate thresholds recorded by camdl."""
+
+    a_thresh: float | None = None
+    decibans_thresh: float | None = None
+
+
+class If2EvalConfigModel(BaseModel):
+    """Resolved clean particle-filter evaluation configuration for IF2."""
+
+    n_particles: int | None = None
+    n_replicates: int | None = None
+    combine: str | None = None
+
+
+class If2ChainEvalModel(BaseModel):
+    """One chain's final clean particle-filter evaluation."""
+
+    chain: int
+    loglik: float | None = None
+    se: float | None = None
+    ess_mean: float | None = None
+    ess_min: float | None = None
+    ess_min_step: int | None = None
+    n_neg_inf_incr: int | None = None
+
+
+class If2ParamDiagModel(BaseModel):
+    """One parameter's IF2 convergence diagnostics: Â agreement, MLE value,
+    cross-chain spread, finite bounds, boundary flag, and initial-state flag."""
+
+    name: str
+    symbol: str | None = None
+    a_hat: float | None = None
+    a_hat_text: str | None = None
+    mle_value: float | None = None
+    spread_lo: float | None = None
+    spread_hi: float | None = None
+    bounds: tuple[float, float] | None = None
+    at_bound: bool = False
+    is_initial_state: bool = False
+
+
+class If2CoolingSummaryModel(BaseModel):
+    """Final-iteration clean PF log-likelihood vs perturbed IF2 log-likelihood."""
+
+    clean_loglik: float | None = None
+    perturbed_loglik: float | None = None
+    bias_nats: float | None = None
+    n_clean_evals: int = 0
+
+
+class If2DiagnosticsResponse(BaseModel):
+    """IF2-specific diagnostics: camdl's persisted verdict, findings, gate
+    configuration, per-parameter Â agreement, per-chain clean-PF evaluations,
+    particle-filter health, dt-check ladder, and cooling bias summary."""
+
+    run_id: str
+    verdict: VerdictModel
+    leaves: list[LeafRowModel] = []
+    findings: list[FindingGroup] = []
+    gate_verdict: str | None = None
+    resolved_gate: If2GateConfigModel | None = None
+    resolved_loglik_eval: If2EvalConfigModel | None = None
+    best_loglik: float | None = None
+    best_chain: int | None = None
+    n_chains: int = 0
+    n_good_chains: int | None = None
+    n_iter: int | None = None
+    max_a_hat: float | None = None
+    max_a_hat_dynamics: float | None = None
+    chain_init_source: str | None = None
+    chain_starts_kind: str | None = None
+    params: list[If2ParamDiagModel] = []
+    chain_evals: list[If2ChainEvalModel] = []
+    chain_logliks: ChainLoglikModel | None = None
+    chain_logliks_error: str | None = None
+    particle_health: ParticleHealthModel | None = None
+    dt_check: DtCheckModel | None = None
+    cooling: If2CoolingSummaryModel | None = None

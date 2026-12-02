@@ -1176,6 +1176,94 @@ export interface components {
             /** Chains */
             chains: components["schemas"]["If2ChainProgress"][];
         };
+        DtLadderEntryModel: {
+            dt: number;
+            loglik?: number | null;
+            se?: number | null;
+        };
+        DtCheckModel: {
+            verdict: string;
+            ladder: components["schemas"]["DtLadderEntryModel"][];
+            leg1_delta_nats?: number | null;
+            leg2_delta_nats?: number | null;
+            threshold_nats?: number | null;
+            threshold_se_aware_nats?: number | null;
+            pf_se_inflation: boolean;
+            notes: string;
+        };
+        If2GateConfigModel: {
+            a_thresh?: number | null;
+            decibans_thresh?: number | null;
+        };
+        If2EvalConfigModel: {
+            n_particles?: number | null;
+            n_replicates?: number | null;
+            combine?: string | null;
+        };
+        If2ChainEvalModel: {
+            chain: number;
+            loglik?: number | null;
+            se?: number | null;
+            ess_mean?: number | null;
+            ess_min?: number | null;
+            ess_min_step?: number | null;
+            n_neg_inf_incr?: number | null;
+        };
+        If2ParamDiagModel: {
+            name: string;
+            symbol?: string | null;
+            a_hat?: number | null;
+            a_hat_text?: string | null;
+            mle_value?: number | null;
+            spread_lo?: number | null;
+            spread_hi?: number | null;
+            bounds?: [number, number] | null;
+            at_bound: boolean;
+            is_initial_state: boolean;
+        };
+        If2CoolingSummaryModel: {
+            clean_loglik?: number | null;
+            perturbed_loglik?: number | null;
+            bias_nats?: number | null;
+            n_clean_evals: number;
+        };
+        If2DiagnosticsResponse: {
+            run_id: string;
+            verdict: components["schemas"]["VerdictModel"];
+            leaves: components["schemas"]["LeafRowModel"][];
+            findings: components["schemas"]["FindingGroup"][];
+            gate_verdict?: string | null;
+            resolved_gate?: components["schemas"]["If2GateConfigModel"] | null;
+            resolved_loglik_eval?: components["schemas"]["If2EvalConfigModel"] | null;
+            best_loglik?: number | null;
+            best_chain?: number | null;
+            n_chains: number;
+            n_good_chains?: number | null;
+            n_iter?: number | null;
+            max_a_hat?: number | null;
+            max_a_hat_dynamics?: number | null;
+            chain_init_source?: string | null;
+            chain_starts_kind?: string | null;
+            params: components["schemas"]["If2ParamDiagModel"][];
+            chain_evals: components["schemas"]["If2ChainEvalModel"][];
+            chain_logliks?: components["schemas"]["ChainLoglikModel"] | null;
+            chain_logliks_error?: string | null;
+            particle_health?: components["schemas"]["ParticleHealthModel"] | null;
+            dt_check?: components["schemas"]["DtCheckModel"] | null;
+            cooling?: components["schemas"]["If2CoolingSummaryModel"] | null;
+        };
+        RunCapabilitiesModel: {
+            posterior: boolean;
+            prior: boolean;
+            estimate: boolean;
+            starts: boolean;
+            traces: boolean;
+            pair: boolean;
+            diagnostics: boolean;
+            predictive: boolean;
+            quantities: boolean;
+            model: boolean;
+        };
         /**
          * LeafRowModel
          * @description One method leaf of a problem folder (``leaf`` is its path under the
@@ -1224,6 +1312,8 @@ export interface components {
             restart_lo?: number | null;
             /** Restart Hi */
             restart_hi?: number | null;
+            /** At Bound */
+            at_bound: boolean;
         };
         /**
          * MleResponse
@@ -1247,6 +1337,14 @@ export interface components {
             backend: string;
             /** Loglik */
             loglik?: number | null;
+            /** Loglik Sd */
+            loglik_sd?: number | null;
+            /** Eval Particles */
+            eval_particles?: number | null;
+            /** Ess Mean */
+            ess_mean?: number | null;
+            /** Ess Min */
+            ess_min?: number | null;
             /** N Restarts */
             n_restarts: number;
             /** N Converged */
@@ -1312,6 +1410,16 @@ export interface components {
             values: {
                 [key: string]: number | null;
             };
+            /** Se */
+            se?: number | null;
+            /** Ess Mean */
+            ess_mean?: number | null;
+            /** Ess Min */
+            ess_min?: number | null;
+            /** Ess Min Step */
+            ess_min_step?: number | null;
+            /** N Neg Inf Incr */
+            n_neg_inf_incr?: number | null;
         };
         /**
          * MleSearch
@@ -1632,6 +1740,12 @@ export interface components {
              * @default {}
              */
             longest_stall_by_chain: {
+                [key: string]: number;
+            };
+            ess_min_by_chain: {
+                [key: string]: number;
+            };
+            ess_mean_by_chain: {
                 [key: string]: number;
             };
         };
@@ -2209,12 +2323,18 @@ export interface components {
             /** Backend */
             backend: string;
             /** Status */
-            status: string;
+            status: "running" | "warming" | "done" | "failed" | "stalled";
             /**
              * Fit Kind
              * @default posterior
              */
-            fit_kind: string;
+            fit_kind: "posterior" | "mle";
+            /**
+             * Fit Family
+             * @default posterior
+             */
+            fit_family: "posterior" | "if2" | "optimizer";
+            capabilities: components["schemas"]["RunCapabilitiesModel"];
             /** N Chains */
             n_chains: number;
             /**
@@ -2328,12 +2448,18 @@ export interface components {
             /** Backend */
             backend: string;
             /** Status */
-            status: string;
+            status: "running" | "warming" | "done" | "failed" | "stalled";
             /**
              * Fit Kind
              * @default posterior
              */
-            fit_kind: string;
+            fit_kind: "posterior" | "mle";
+            /**
+             * Fit Family
+             * @default posterior
+             */
+            fit_family: "posterior" | "if2" | "optimizer";
+            capabilities: components["schemas"]["RunCapabilitiesModel"];
             /** N Chains */
             n_chains: number;
             /** Chain Ids */
@@ -2852,7 +2978,7 @@ export interface components {
             /** Kind */
             kind: string;
             /** Status */
-            status: string;
+            status: "ok" | "warn" | "error" | "neutral";
             /** Text */
             text: string;
             /** Max Rhat */

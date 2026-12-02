@@ -66,7 +66,7 @@ export function PairTab({
   const chains = includedChains({ chainIds, excludedChains })
   const draws = useDraws(runId, warmupPct, PAIR_MAX_DRAWS, chains)
   // Posterior summaries supply the diagonal median overlays and symbol labels.
-  const posterior = usePosterior(runId, warmupPct)
+  const posterior = usePosterior(runId, warmupPct, chains, !if2)
 
   const groups = run.data?.groups
 
@@ -170,7 +170,7 @@ export function PairTab({
         noBurnIn={if2}
       />
 
-      {draws.data?.all_warmup && (
+      {!if2 && draws.data?.all_warmup && (
         <p className="border-t border-hairline bg-accent-surface px-3 py-1.5 text-[11px] leading-snug text-muted">
           <span className="font-medium text-ink">Still in burn-in.</span> These are warm-up draws,
           all before the declared burn-in of {draws.data.warmup_cutoff}: they show where the chains
@@ -187,6 +187,7 @@ export function PairTab({
           onSetExcluded={onSetExcludedChains}
           deadIds={deadChainIds}
           frozenIds={frozenChainIds}
+          if2={if2}
         />
       )}
 
@@ -238,16 +239,24 @@ export function PairTab({
       {draws.isError && (
         <MutedNotice
           bordered={false}
-          title="Couldn't load the draws"
-          detail="The backend returned an error for this run. It may still be warming up."
+          title={if2 ? "Couldn't load the iterations" : "Couldn't load the draws"}
+          detail={
+            if2
+              ? 'The backend returned an error for this run. It may still be starting up.'
+              : 'The backend returned an error for this run. It may still be warming up.'
+          }
         />
       )}
 
       {draws.data && draws.data.n_draws === 0 && (
         <MutedNotice
           bordered={false}
-          title="No posterior draws yet"
-          detail="This run hasn't produced post-warmup draws. Check back once it has sampled past the cutoff."
+          title={if2 ? 'No iterations yet' : 'No posterior draws yet'}
+          detail={
+            if2
+              ? "This run hasn't recorded any iterations yet. Check back once the cooling search starts."
+              : "This run hasn't produced post-warmup draws. Check back once it has sampled past the cutoff."
+          }
         />
       )}
 
@@ -259,7 +268,7 @@ export function PairTab({
                 <span className="font-mono text-[10px] uppercase tracking-wide text-faint">
                   x-axis
                 </span>
-                <XlimToggle value={priorXlimMode} onChange={setPriorXlimMode} />
+                <XlimToggle value={priorXlimMode} onChange={setPriorXlimMode} if2={if2} />
               </div>
             )}
             <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[11px]">
@@ -346,6 +355,7 @@ export function PairTab({
             marginalsByChain={marginalsByChain}
             showDivergences={showDivergences}
             logParams={logParams}
+            if2={if2}
           />
         </div>
       )}
@@ -353,17 +363,20 @@ export function PairTab({
   )
 }
 
-/** Segmented control: fit each axis to the posterior, or widen it to show the
- *  prior's breadth (the posterior then reads as a spike inside the prior). */
+/** Segmented control: fit each axis to the posterior (or IF2 trace), or widen
+ *  it to show the prior's breadth (the posterior then reads as a spike inside
+ *  the prior). */
 function XlimToggle({
   value,
   onChange,
+  if2 = false,
 }: {
   value: PriorXlimMode
   onChange: (m: PriorXlimMode) => void
+  if2?: boolean
 }) {
   const opts: { v: PriorXlimMode; label: string }[] = [
-    { v: 'posterior', label: 'fit to posterior' },
+    { v: 'posterior', label: if2 ? 'fit to trace' : 'fit to posterior' },
     { v: 'prior', label: 'show prior breadth' },
   ]
   return (

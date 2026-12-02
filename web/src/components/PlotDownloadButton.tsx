@@ -63,16 +63,13 @@ export function PlotDownloadButton({
       type="button"
       onClick={onClick}
       disabled={busy}
+      data-pinned={busy || failed ? 'true' : undefined}
       title="Download PNG"
       aria-label={`Download ${name} as PNG`}
       className={cn(
-        'absolute right-1 top-1 z-10 inline-flex items-center gap-1 rounded-sm border',
+        'plot-download-btn absolute right-1 top-1 z-10 inline-flex items-center gap-1 rounded-sm border',
         'px-1.5 py-0.5 font-mono text-[10px] backdrop-blur',
         'transition-opacity',
-        // Visible by default; only a device that can hover gets the fade.
-        'opacity-100 [@media(hover:hover)]:opacity-0',
-        'focus-visible:opacity-100 group-hover/fig:opacity-100',
-        busy && 'opacity-100',
         failed
           ? 'border-danger-line-strong bg-danger-surface/90 text-danger-strong'
           : 'border-line bg-surface/85 text-muted hover:bg-sunken hover:text-ink-dim',
