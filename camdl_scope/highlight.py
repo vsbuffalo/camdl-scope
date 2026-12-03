@@ -87,9 +87,70 @@ class CamdlLexer(RegexLexer):
     }
 
 
-# A light, readable style to sit on the white dashboard.
+def _scoped_style_defs(style: str, prefix: str) -> str:
+    """Emit token CSS rules from a Pygments style under ``prefix``, dropping
+    unscoped ``pre`` / ``linenos`` rules and the style's hardcoded box
+    background so the code panel follows the dashboard's theme surface."""
+    raw = HtmlFormatter(style=style, cssclass="codehl").get_style_defs(prefix)
+    lines: list[str] = []
+    for line in raw.splitlines():
+        if not line.startswith(prefix):
+            continue
+        # Drop the bare container rule (`<prefix> { background: ... }`); we set
+        # surface and default foreground via the dashboard's palette variables.
+        rest = line[len(prefix):]
+        if rest.startswith(" {"):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _build_highlight_css() -> str:
+    """Dual-theme Pygments stylesheet matching the dashboard's light/dark modes.
+
+    Base rules use ``friendly`` for light mode; ``github-dark`` overrides apply
+    under both OS dark preference (when not pinned to light) and explicit
+    ``data-theme="dark"``. The container itself uses the app's ``--palette-*``
+    variables so plain identifiers and punctuation always have full contrast on
+    the card surface instead of inheriting dark-mode white text onto a light
+    Pygments background.
+    """
+    base = (
+        ".codehl { background: var(--palette-sunken, #f8f8f8);"
+        " color: var(--palette-ink, #1f1f1f); }\n"
+        ".codehl pre { line-height: 125%; }\n"
+        + _scoped_style_defs("friendly", ".codehl")
+    )
+    dark_media = _scoped_style_defs(
+        "github-dark", ':root:not([data-theme="light"]) .codehl'
+    )
+    dark_pinned = _scoped_style_defs(
+        "github-dark", ':root[data-theme="dark"] .codehl'
+    )
+    # Give built-in functions/distributions (`exp`, `poisson`, …) a subtle
+    # tint in dark mode instead of leaving `.nb` identical to plain identifiers,
+    # and clear `friendly`'s light-pink `.cs` background.
+    dark_extra_media = (
+        ':root:not([data-theme="light"]) .codehl .nb { color: #79C0FF }\n'
+        ':root:not([data-theme="light"]) .codehl .cs { background-color: transparent }'
+    )
+    dark_extra_pinned = (
+        ':root[data-theme="dark"] .codehl .nb { color: #79C0FF }\n'
+        ':root[data-theme="dark"] .codehl .cs { background-color: transparent }'
+    )
+    return (
+        f"{base}\n"
+        f"@media (prefers-color-scheme: dark) {{\n"
+        f"{dark_media}\n"
+        f"{dark_extra_media}\n"
+        f"}}\n"
+        f"{dark_pinned}\n"
+        f"{dark_extra_pinned}\n"
+    )
+
+
 _FORMATTER = HtmlFormatter(style="friendly", cssclass="codehl")
-HIGHLIGHT_CSS = _FORMATTER.get_style_defs(".codehl")
+HIGHLIGHT_CSS = _build_highlight_css()
 
 try:
     _TOML_LEXER = get_lexer_by_name("toml")
