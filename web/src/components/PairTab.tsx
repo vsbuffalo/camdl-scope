@@ -77,8 +77,11 @@ export function PairTab({
   const run = useRun(runId)
   const chains = includedChains({ chainIds, excludedChains })
   const draws = useDraws(runId, warmupPct, PAIR_MAX_DRAWS, chains, keepBestPct)
-  // Posterior summaries supply the diagonal median overlays and symbol labels.
-  const posterior = usePosterior(runId, warmupPct, chains, !if2)
+  // The posterior summary carries each param's `#'` docs (symbol, description,
+  // reference), which every run needs, and the diagonal medians, which an IF2
+  // run must not show (its points are a cooling search, not a posterior);
+  // PairPlot drops the medians when `if2`.
+  const posterior = usePosterior(runId, warmupPct, chains)
 
   const groups = run.data?.groups
 
@@ -423,7 +426,7 @@ export function PairTab({
           )}
           <PairPlot
             draws={draws.data}
-            posterior={if2 ? undefined : posterior.data}
+            posterior={posterior.data}
             params={visibleParams}
             priorXlimMode={priorXlimMode}
             marginalsByChain={marginalsByChain}

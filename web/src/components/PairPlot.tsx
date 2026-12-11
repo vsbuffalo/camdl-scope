@@ -611,11 +611,12 @@ export function PairPlot({
     return params.map((name) => ({
       name,
       symbol: symbolOf(name),
-      median: byName.get(name)?.q50 ?? null,
+      // An IF2 run's points are a cooling search: no posterior median to mark.
+      median: if2 ? null : (byName.get(name)?.q50 ?? null),
       description: byName.get(name)?.description ?? OBJECTIVE_DOCS[name] ?? null,
       reference: byName.get(name)?.reference ?? null,
     }))
-  }, [params, posterior, draws.objectives])
+  }, [params, posterior, draws.objectives, if2])
 
   // Doc lookup: clicking a row label opens this variable's description strip
   // above the grid (click again, click another, or ✕ to change/close).
