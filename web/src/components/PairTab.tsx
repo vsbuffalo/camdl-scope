@@ -15,6 +15,7 @@ import {
   usePersistedRunSelection,
 } from '@/lib/use-persisted'
 import { cn } from '@/lib/utils'
+import { TRIM_STEPS, trimLowDraws } from '@/lib/draw-trim'
 
 // Cap draws for the pair plot: ~N²/2 scatter panels × this many points, so keep
 // it lighter than the Posterior tab to stay responsive.
@@ -62,6 +63,9 @@ export function PairTab({
   // LogUniform coordinate on log, everything else linear. This is the escape
   // hatch when you want to read them all the same way — it forces linear.
   const [forceLinear, setForceLinear] = usePersisted('pair:force-linear', false)
+  // Share of the lowest-likelihood draws hidden from the plot, per run: a
+  // display lens for when a few far-off draws squash the rest (see draw-trim).
+  const [trimPct, setTrimPct] = usePersisted<number>(`pair:trim-low:${runId}`, 0)
   const run = useRun(runId)
   const chains = includedChains({ chainIds, excludedChains })
   const draws = useDraws(runId, warmupPct, PAIR_MAX_DRAWS, chains)
@@ -108,6 +112,16 @@ export function PairTab({
     )
     initedRun.current = runId
   }, [groups, draws.data, runId, storedSelection, storedTargets])
+
+  const trim = useMemo(
+    () => (draws.data ? trimLowDraws(draws.data, trimPct) : null),
+    [draws.data, trimPct],
+  )
+  const trimIdx = TRIM_STEPS.indexOf(trimPct as (typeof TRIM_STEPS)[number])
+  const stepTrim = (dir: 1 | -1) => {
+    const i = Math.max(0, Math.min(TRIM_STEPS.length - 1, (trimIdx < 0 ? 0 : trimIdx) + dir))
+    setTrimPct(TRIM_STEPS[i])
+  }
 
   const objectives = draws.data?.objectives ?? []
   // `null` means this sampler reports no divergence column at all — distinct
@@ -273,6 +287,41 @@ export function PairTab({
                 <XlimToggle value={priorXlimMode} onChange={setPriorXlimMode} if2={if2} />
               </div>
             )}
+            {trim?.objective && (
+              <div
+                className="flex items-center gap-1 font-mono text-[11px] text-faint"
+                title={`hide draws below this percentile of ${trim.objective}, pooled over the chains shown. Display only: R̂, ESS, the forest and the overlaid medians use every draw.`}
+              >
+                <span>hide lowest {trim.objective}</span>
+                <button
+                  type="button"
+                  aria-label="hide fewer low draws"
+                  disabled={trimPct <= 0}
+                  onClick={() => stepTrim(-1)}
+                  className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
+                >
+                  −
+                </button>
+                <span className="w-7 text-center tabular-nums text-body">
+                  {trimPct}%
+                </span>
+                <button
+                  type="button"
+                  aria-label="hide more low draws"
+                  disabled={trimIdx === TRIM_STEPS.length - 1}
+                  onClick={() => stepTrim(1)}
+                  className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
+                >
+                  +
+                </button>
+                {trim.cutoff != null && trim.nHidden > 0 && (
+                  <span className="text-warn">
+                    below {trim.cutoff.toPrecision(5)}: {trim.nHidden} of{' '}
+                    {draws.data.n_draws} hidden
+                  </span>
+                )}
+              </div>
+            )}
             <label className="flex cursor-pointer items-center gap-1.5 font-mono text-[11px]">
               <input
                 type="checkbox"
@@ -350,7 +399,7 @@ export function PairTab({
             </p>
           )}
           <PairPlot
-            draws={draws.data}
+            draws={trim?.draws ?? draws.data}
             posterior={if2 ? undefined : posterior.data}
             params={visibleParams}
             priorXlimMode={priorXlimMode}
