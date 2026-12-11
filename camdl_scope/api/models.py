@@ -252,6 +252,40 @@ class ProgressInfo(BaseModel):
     updated_at: float | None = None
 
 
+class DroppedGroupModel(BaseModel):
+    """Chains camdl dropped for one kind of reason: ``kind`` is the reason's
+    leading word (``EssCollapsed``), ``reached_min``/``reached_max`` the range
+    of iterations the chains had reported before the drop, ``example`` camdl's
+    full reason for one of them."""
+
+    kind: str
+    n: int
+    reached_min: int
+    reached_max: int
+    example: str
+
+
+class ChainCensusModel(BaseModel):
+    """Where each chain of a live multi-chain fit stands, from its
+    ``events.jsonl``. ``pct`` is chain-iterations resolved (run, or forfeited by
+    a dropped chain) over those planned; ``eta_seconds`` the remaining
+    chain-iterations over the rate so far, assuming no further drops.
+    ``n_chains``, ``n_not_started`` and ``pct`` are null when the run declares
+    no chain count."""
+
+    n_chains: int | None = None
+    iterations: int
+    n_finished: int
+    n_running: int
+    running_iter_min: int | None = None
+    running_iter_max: int | None = None
+    n_dropped: int
+    dropped: list[DroppedGroupModel] = []
+    n_not_started: int | None = None
+    pct: int | None = None
+    eta_seconds: float | None = None
+
+
 class RunSummary(BaseModel):
     """A run as it appears in the selector list — enough to identify, label, and
     badge it without fetching its draws."""
@@ -298,6 +332,9 @@ class RunSummary(BaseModel):
     # camdl's live progress heartbeat, when present (burn-in/sweep step, or a
     # failure reason) — drives the live progress blurb in the Explore header.
     progress: ProgressInfo | None = None
+    #: Chain-by-chain progress of a live multi-chain fit. Prefer it to
+    #: ``progress``, whose ``step`` is one chain's iteration.
+    chain_census: ChainCensusModel | None = None
     # Whether the run has a prequential.json (a pfilter score artifact) — the
     # gate for inclusion in the Compare workspace's model comparison.
     has_prequential: bool = False

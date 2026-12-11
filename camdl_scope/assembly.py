@@ -15,6 +15,7 @@ import time
 from dataclasses import dataclass
 
 from . import ingest
+from .census import ChainCensus, read_census
 from .state import ChainBuffer, RunMeta, RunProgress, RunState, Status
 
 
@@ -54,6 +55,10 @@ class RunOverview:
     max_iter: int | None
     updated_at: float
     progress: RunProgress | None
+    #: Where each chain stands, read while the run is live or stalled (see
+    #: :mod:`camdl_scope.census`); ``None`` otherwise or before any chain
+    #: has reported.
+    census: ChainCensus | None = None
 
 
 #: The files that date an optimizer leaf: its point estimate, its restart table
@@ -94,12 +99,22 @@ def build_run_overview(meta: RunMeta, now: float | None = None) -> RunOverview:
     if meta.fit_kind == "mle":
         max_mtime = _mle_mtime(meta)
     prog = ingest.read_progress(meta.leaf_dir)
+    status = classify_from(meta, prog, now or time.time())
+    # Only a run still going (or stalled mid-way) needs the census: a finished
+    # one is read from camdl's own end-of-run report on its tabs.
+    census = (
+        read_census(meta.leaf_dir, meta.declared_chains)
+        if status in (Status.RUNNING, Status.WARMING, Status.STALLED)
+        and meta.fit_family != "optimizer"
+        else None
+    )
     return RunOverview(
-        status=classify_from(meta, prog, now or time.time()),
+        status=status,
         chain_ids=sorted(meta.chain_paths),
         max_iter=max_iter,
         updated_at=max_mtime,
         progress=prog,
+        census=census,
     )
 
 

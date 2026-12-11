@@ -372,6 +372,8 @@ class RunMeta:
     target_sweeps: int | None  # sweeps (pgas) or iterations (mh), from [method]
     declared_burn_in: int | None  # burn_in from [method]
     thin: int = 1  # thinning factor from [method] — denominator for a live ESS/iter
+    #: Chains the run declares (``chains`` in [method]); ``None`` when unstated.
+    declared_chains: int | None = None
     config_stem: str = ""  # the fit file's stem, e.g. natbc_dens_hierk_nc_pgas_long
     user_label: str | None = None  # the run's current --label, if any
     #: camdl's run id of this FitRun (64 hex, from ``identity.json``). ``None``

@@ -55,8 +55,11 @@ from ..state import (
     Status,
     capabilities_for,
 )
+from ..census import ChainCensus
 from .models import (
     BestDrawsModel,
+    ChainCensusModel,
+    DroppedGroupModel,
     Calendar,
     ChainLoglikModel,
     ChainLoglikRow,
@@ -633,6 +636,22 @@ def _progress_info(prog: RunProgress | None) -> ProgressInfo | None:
     )
 
 
+def _census_model(c: ChainCensus | None) -> ChainCensusModel | None:
+    """Project a run's chain census onto the wire."""
+    if c is None:
+        return None
+    its = list(c.running.values())
+    return ChainCensusModel(
+        n_chains=c.n_chains, iterations=c.iterations, n_finished=c.n_finished,
+        n_running=len(its),
+        running_iter_min=min(its) if its else None,
+        running_iter_max=max(its) if its else None,
+        n_dropped=c.n_dropped,
+        dropped=[DroppedGroupModel(**asdict(g)) for g in c.dropped],
+        n_not_started=c.n_not_started, pct=c.pct, eta_seconds=c.eta_seconds,
+    )
+
+
 def _capabilities_model(
     meta: RunMeta,
     *,
@@ -687,6 +706,7 @@ def _run_summary(meta: RunMeta, ov: RunOverview) -> RunSummary:
         has_docs=not meta.docs.is_empty(),
         has_prequential=compare_mod.find_prequential(meta.leaf_dir) is not None,
         progress=_progress_info(ov.progress),
+        chain_census=_census_model(ov.census),
         max_iter=ov.max_iter,
         target_sweeps=meta.target_sweeps,
         updated_at=ov.updated_at,

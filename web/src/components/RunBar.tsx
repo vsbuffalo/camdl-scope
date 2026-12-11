@@ -100,7 +100,7 @@ function Ticker({ run }: { run: RunSummary }) {
           <span className="uppercase">MLE</span>
         )
       ) : (
-        <span className="tabular-nums">{run.n_chains} CHAINS</span>
+        <span className="tabular-nums">{run.chain_census?.n_chains ?? run.n_chains} CHAINS</span>
       )}
       {sep}
       <span className="tabular-nums">{run.n_params} PARAMS</span>
@@ -123,9 +123,122 @@ function Ticker({ run }: { run: RunSummary }) {
  * clean `done` finish it would just echo the status already shown in the run
  * dropdown, so it's omitted — one status light, not two.
  */
+type ChainCensus = NonNullable<RunSummary['chain_census']>
+
+/** "≈45 min left" / "≈1.6 h left", from seconds. */
+function etaText(seconds: number): string {
+  const min = seconds / 60
+  if (min < 1) return '<1 min left'
+  if (min < 90) return `≈${Math.round(min)} min left`
+  return `≈${(min / 60).toFixed(1)} h left`
+}
+
+/** camdl's drop reasons, in words, by the reason's leading word. An unknown
+ *  kind is shown as camdl wrote it. */
+const DROP_REASONS: Record<string, string> = {
+  EssCollapsed: "particle filter's effective sample size collapsed",
+}
+
+/**
+ * Progress of a fit of many chains, chain by chain: camdl's heartbeat `step`
+ * is the iteration of whichever chain last reported, which on a 320-chain fit
+ * reads "99 of 100" while a third of the chains have not started. The bar is
+ * chain-iterations resolved over those planned, split by what resolved them —
+ * finished chains, dropped chains (in full: what they ran and what they never
+ * will), and the iterations running chains have done — so its filled length
+ * is the percentage shown.
+ */
+function CensusBlurb({ run, c }: { run: RunSummary; c: ChainCensus }) {
+  const live = run.status === 'running' || run.status === 'warming'
+  const phase = live && run.progress?.phase ? run.progress.phase.replace(/_/g, '-') : null
+  const total = c.n_chains
+  const planned = total != null ? total * c.iterations : null
+  const runningDone =
+    planned != null && c.pct != null
+      ? Math.max(0, (c.pct / 100) * planned - (c.n_finished + c.n_dropped) * c.iterations)
+      : 0
+  const share = (n: number) => (planned ? (100 * n) / planned : 0)
+  const iterRange =
+    c.running_iter_min != null && c.running_iter_max != null
+      ? c.running_iter_min === c.running_iter_max
+        ? `iter ${c.running_iter_min}`
+        : `iters ${c.running_iter_min}–${c.running_iter_max}`
+      : null
+  const sep = <span className="text-ghost">·</span>
+  return (
+    <div className="py-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-muted">
+        <StatusBadge status={run.status} />
+        {phase && (
+          <>
+            {sep}
+            <span className="uppercase tracking-wide">{phase}</span>
+          </>
+        )}
+        {sep}
+        <span className="tabular-nums">
+          <span className="text-body">{c.n_finished}</span> finished
+        </span>
+        {sep}
+        <span className="tabular-nums" title={`each chain runs ${c.iterations} iterations; camdl reports a chain's iteration every few iterations`}>
+          <span className="text-body">{c.n_running}</span> running
+          {iterRange && <span className="text-faint"> ({iterRange} of {c.iterations})</span>}
+        </span>
+        {c.n_dropped > 0 && (
+          <>
+            {sep}
+            <span className="tabular-nums text-danger-vivid">{c.n_dropped} dropped</span>
+          </>
+        )}
+        {c.n_not_started != null && (
+          <>
+            {sep}
+            <span className="tabular-nums">
+              <span className="text-body">{c.n_not_started}</span> not started
+            </span>
+          </>
+        )}
+        {total != null && <span className="tabular-nums text-faint">of {total} chains</span>}
+        {c.pct != null && <span className="tabular-nums text-faint">{c.pct}%</span>}
+        {live && c.eta_seconds != null && (
+          <span
+            className="tabular-nums text-faint"
+            title="remaining chain-iterations over the rate so far; assumes no more chains are dropped"
+          >
+            {etaText(c.eta_seconds)}
+          </span>
+        )}
+      </div>
+      {planned != null && (
+        <div className="mt-1 flex h-1 w-full max-w-[22rem] overflow-hidden bg-raised">
+          <div className="h-full bg-accent" style={{ width: `${share(c.n_finished * c.iterations)}%` }} />
+          <div className="h-full bg-danger-vivid" style={{ width: `${share(c.n_dropped * c.iterations)}%` }} />
+          <div className="h-full bg-accent opacity-40" style={{ width: `${share(runningDone)}%` }} />
+        </div>
+      )}
+      {(c.dropped ?? []).map((g) => (
+        <p key={g.kind} className="mt-1 font-mono text-[11px] text-muted" title={`camdl's reason, e.g.: ${g.example}`}>
+          <span className="text-danger-vivid">{g.n} dropped</span> by camdl:{' '}
+          <span className="text-body">{g.kind}</span>
+          {DROP_REASONS[g.kind] && <> ({DROP_REASONS[g.kind]})</>}, after{' '}
+          {g.reached_min === g.reached_max
+            ? `iteration ${g.reached_min}`
+            : `iterations ${g.reached_min}–${g.reached_max}`}
+          {total != null && (
+            <span className="text-faint"> · {Math.round((100 * g.n) / total)}% of chains</span>
+          )}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 function ProgressBlurb({ run }: { run: RunSummary }) {
   // Clean terminal state: the dropdown already shows `done`; don't repeat it.
   if (run.status === 'done') return null
+  const census = run.chain_census
+  if (census && (census.n_chains ?? census.n_finished + census.n_running + census.n_dropped) > 1)
+    return <CensusBlurb run={run} c={census} />
 
   const p = run.progress
   const failed = run.status === 'failed' || p?.state === 'failed'

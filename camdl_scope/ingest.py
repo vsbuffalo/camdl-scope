@@ -565,6 +565,7 @@ def _run_meta(
     target = method.get("sweeps") or method.get("iterations") or method.get("samples")
     burn_in = method.get("burn_in", method.get("warmup"))
     thin = method.get("thin")
+    chains = method.get("chains")
     try:
         backend = Backend(str(method.get("backend") or "unknown"))
     except ValueError:
@@ -586,6 +587,9 @@ def _run_meta(
         target_sweeps=int(target) if target is not None else None,
         declared_burn_in=int(burn_in) if burn_in is not None else None,
         thin=int(thin) if thin is not None else 1,
+        declared_chains=(
+            int(chains) if isinstance(chains, int) and not isinstance(chains, bool) else None
+        ),
         config_stem=Path(config_path).stem if config_path else "",
         user_label=view.labels.get(run.identity.run_id),
         leaf_run_id=run.identity.run_id,

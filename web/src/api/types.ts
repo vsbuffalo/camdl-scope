@@ -2539,6 +2539,34 @@ export interface components {
          * @description A run as it appears in the selector list — enough to identify, label, and
          *     badge it without fetching its draws.
          */
+        /**
+         * DroppedGroupModel
+         * @description Chains camdl dropped for one kind of reason.
+         */
+        DroppedGroupModel: {
+            kind: string;
+            n: number;
+            reached_min: number;
+            reached_max: number;
+            example: string;
+        };
+        /**
+         * ChainCensusModel
+         * @description Where each chain of a live multi-chain fit stands, from its events.jsonl.
+         */
+        ChainCensusModel: {
+            n_chains?: number | null;
+            iterations: number;
+            n_finished: number;
+            n_running: number;
+            running_iter_min?: number | null;
+            running_iter_max?: number | null;
+            n_dropped: number;
+            dropped?: components["schemas"]["DroppedGroupModel"][];
+            n_not_started?: number | null;
+            pct?: number | null;
+            eta_seconds?: number | null;
+        };
         RunSummary: {
             /** Run Id */
             run_id: string;
@@ -2590,6 +2618,8 @@ export interface components {
             /** Has Docs */
             has_docs: boolean;
             progress?: components["schemas"]["ProgressInfo"] | null;
+            /** Chain-by-chain progress of a live multi-chain fit. */
+            chain_census?: components["schemas"]["ChainCensusModel"] | null;
             /**
              * Has Prequential
              * @default false
