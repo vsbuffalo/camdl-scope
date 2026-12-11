@@ -326,11 +326,12 @@ export function useTraces(
   runId: string | undefined,
   warmupPct: WarmupSetting,
   chains: number[] | null = null,
+  enabled = true,
 ) {
   return useQuery({
     queryKey: qk.traces(runId ?? '∅', warmupPct, chainKey(chains)),
     queryFn: () => getTraces(runId as string, warmupPct, 600, chains),
-    enabled: Boolean(runId),
+    enabled: enabled && Boolean(runId),
     placeholderData: (prev) => prev,
   })
 }

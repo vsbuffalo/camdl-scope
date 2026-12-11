@@ -180,6 +180,8 @@ export function PairTab({
 
       {chainIds.length > 1 && (
         <ChainSelect
+          runId={runId}
+          warmupPct={warmupPct}
           chainIds={chainIds}
           excluded={excludedChains}
           onToggle={onToggleChain}

@@ -1,9 +1,15 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { chainColor } from '@/lib/colors'
 import { DEMO } from '@/lib/demo'
+import { useTraces } from '@/api/queries'
+import type { WarmupSetting } from '@/lib/chains'
+import { lowestK, matchingK, rankChains } from '@/lib/chain-rank'
 
 interface ChainSelectProps {
+  /** The run, and the warm-up the chains are ranked under for "drop lowest". */
+  runId: string
+  warmupPct: WarmupSetting
   /** All chain ids in the run, ascending. */
   chainIds: number[]
   /** Chains the user has dropped (empty = all included). */
@@ -42,6 +48,8 @@ interface ChainSelectProps {
  * exclude).
  */
 export function ChainSelect({
+  runId,
+  warmupPct,
   chainIds,
   excluded,
   onToggle,
@@ -52,6 +60,15 @@ export function ChainSelect({
   if2 = false,
 }: ChainSelectProps) {
   const [open, setOpen] = useState(false)
+  // "Drop lowest" ranks every chain, so it reads the unfiltered traces at the
+  // current warm-up — the same query the Traces tab makes with nothing
+  // excluded, so it is usually already cached. Ranking on the filtered traces
+  // would lose the dropped chains and make the step irreversible.
+  const traces = useTraces(runId, warmupPct, null, !DEMO)
+  const ranking = useMemo(
+    () => (traces.data ? rankChains(traces.data.traces) : null),
+    [traces.data],
+  )
   // Static demo: chain filtering refetches with a `chains=` param a static host
   // can't serve, so the control is hidden (all chains shown).
   if (DEMO) return null
@@ -68,6 +85,12 @@ export function ChainSelect({
   // "none" cannot mean zero: the backend treats an empty include-list as "all",
   // so a literal none would silently show everything. It leaves the first live
   // chain, which is the "solo one, then add" workflow this exists for.
+  const droppedK = ranking ? matchingK(ranking, excluded) : null
+  const dropLowest = (k: number) => {
+    if (!ranking || !onSetExcluded) return
+    onSetExcluded(lowestK(ranking, k))
+  }
+  const maxDrop = ranking ? ranking.lowestFirst.length - 1 : 0
   const soloFirst = () => {
     const keep = live[0] ?? chainIds[0]
     if (keep == null || !onSetExcluded) return
@@ -89,6 +112,36 @@ export function ChainSelect({
             ({includedCount}/{chainIds.length})
           </span>
         </button>
+
+        {ranking && onSetExcluded && maxDrop > 0 && (
+          <div
+            className="flex items-center gap-1 font-mono text-[11px] text-faint"
+            title={`rank chains by the median ${ranking.objective} over the last quarter of the shown iterations, and hide the lowest`}
+          >
+            <span>drop lowest</span>
+            <button
+              type="button"
+              aria-label="drop one fewer chain"
+              disabled={!droppedK}
+              onClick={() => dropLowest((droppedK ?? 1) - 1)}
+              className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
+            >
+              −
+            </button>
+            <span className="w-4 text-center tabular-nums text-body">
+              {droppedK ?? '·'}
+            </span>
+            <button
+              type="button"
+              aria-label="drop one more chain"
+              disabled={droppedK != null && droppedK >= maxDrop}
+              onClick={() => dropLowest((droppedK ?? 0) + 1)}
+              className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
+            >
+              +
+            </button>
+          </div>
+        )}
 
         {dead.size > 0 && (
           <span className="font-mono text-[10px] text-faint">
@@ -189,6 +242,11 @@ export function ChainSelect({
                 >
                   c{c}
                 </span>
+                {ranking?.scores.has(c) && (
+                  <span className="text-[10px] tabular-nums text-faint">
+                    {ranking.scores.get(c)!.toPrecision(4)}
+                  </span>
+                )}
                 {!if2 && frozen.has(c) && !isDead && (
                   <span className="text-[10px] text-danger">frozen</span>
                 )}

@@ -300,6 +300,8 @@ export function PriorTab({
         {chainIds.length > 1 && (
           <div className="border-t border-hairline px-3 py-2">
             <ChainSelect
+              runId={runId}
+              warmupPct={warmupPct}
               chainIds={chainIds}
               excluded={excludedChains}
               onToggle={onToggleChain}
