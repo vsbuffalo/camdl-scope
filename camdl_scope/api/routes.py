@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
@@ -56,6 +56,7 @@ from ..state import (
     capabilities_for,
 )
 from .models import (
+    BestDrawsModel,
     Calendar,
     ChainLoglikModel,
     ChainLoglikRow,
@@ -950,6 +951,63 @@ class DrawSample:
     #: Params to draw on a log axis, decided against the full retained pool so
     #: the choice does not move with the display's point cap.
     log_scale: list[str]
+    #: The best-draws lens (see :func:`_keep_best`), ``None`` when not applied.
+    best: "BestDraws | None" = None
+
+
+#: Columns the best-draws lens ranks by, most preferred first: the data-fit
+#: likelihood (``obs_ll``, a PGAS fit's term for the observations) before the
+#: full likelihood, before the posterior, before IF2's perturbed in-run value.
+BEST_DRAWS_OBJECTIVES = ("obs_ll", "log_likelihood", "log_posterior", "if2_perturbed_loglik")
+
+
+@dataclass(frozen=True)
+class BestDraws:
+    """The draws kept by the best-draws lens: those at or above the
+    ``(100 - keep_pct)``-th percentile of ``objective`` over the whole retained
+    pool. Ties at the cutoff are all kept (a rejecting sampler repeats a draw
+    many times, and identical draws cannot be told apart), so ``n_kept`` can
+    exceed ``keep_pct`` of ``n_pool``. ``n_distinct`` counts the distinct
+    parameter vectors among them: a Metropolis–Hastings chain that rejects
+    repeats its current draw, so the best draws can be one vector many times."""
+
+    objective: str
+    keep_pct: float
+    cutoff: float
+    n_pool: int
+    n_kept: int
+    n_distinct: int
+
+
+def _keep_best(
+    cols: dict[str, np.ndarray], params: list[str], objectives: list[str],
+    keep_pct: float,
+) -> tuple[np.ndarray, BestDraws] | None:
+    """Row mask keeping the best ``keep_pct`` percent of draws by likelihood,
+    or ``None`` when the lens does not apply (keep everything, or no objective
+    column to rank by).
+
+    A display lens for looking at the region around the best draws found. It
+    must run on the full pool, before thinning: ranking a thinned sample would
+    make "the best 1%" the best few of an even stride, not the best draws the
+    sampler visited. Nothing downstream of it may be read as the posterior."""
+    if keep_pct >= 100:
+        return None
+    objective = next((o for o in BEST_DRAWS_OBJECTIVES if o in objectives), None)
+    if objective is None or cols[objective].size == 0:
+        return None
+    score = cols[objective]
+    cutoff = float(np.percentile(score, 100.0 - keep_pct))
+    keep = score >= cutoff
+    kept_vectors = np.column_stack([cols[p][keep] for p in params]) if params else None
+    n_distinct = (
+        int(np.unique(kept_vectors, axis=0).shape[0]) if kept_vectors is not None
+        else int(keep.sum())
+    )
+    return keep, BestDraws(
+        objective=objective, keep_pct=keep_pct, cutoff=cutoff,
+        n_pool=int(score.size), n_kept=int(keep.sum()), n_distinct=n_distinct,
+    )
 
 
 def _even_stride(n: int, cap: int) -> np.ndarray:
@@ -1012,7 +1070,8 @@ def _log_scale_params(
 
 
 def _build_draws(
-    meta: RunMeta, rs: RunState, cutoff: int, max_draws: int
+    meta: RunMeta, rs: RunState, cutoff: int, max_draws: int,
+    keep_best_pct: float = 100.0,
 ) -> DrawSample:
     """Row-aligned, pooled, thinned post-warmup draws (params + objectives).
 
@@ -1022,7 +1081,8 @@ def _build_draws(
     draw-bearing chain, are pooled alongside the params so they can be paired
     against them (Stan's lp__). Rows where any column is non-finite are dropped so
     every column stays aligned and JSON-serializable, then thinned to
-    ``max_draws`` by an even stride."""
+    ``max_draws`` by an even stride. ``keep_best_pct`` below 100 first keeps
+    only the best draws by likelihood (:func:`_keep_best`)."""
     params = list(meta.estimated)
     objectives = _present_objectives(rs)
     wanted = params + objectives
@@ -1074,13 +1134,24 @@ def _build_draws(
     # Decide the axis scale against the FULL pool, before thinning.
     log_scale = _log_scale_params(params, rs.priors or {}, cols)
 
+    # The best-draws lens ranks the full pool, then the survivors are thinned.
+    # The divergence count above stays the count over every retained draw.
+    best = _keep_best(cols, params, objectives, keep_best_pct)
+    if best is not None:
+        keep, best_info = best
+        chain = chain[keep]
+        cols = {p: cols[p][keep] for p in wanted}
+        div = div[keep] if div is not None else None
+    else:
+        best_info = None
+
     sel = _even_stride(chain.size, max_draws)
     chain = chain[sel]
     cols = {p: cols[p][sel] for p in wanted}
     return DrawSample(
         chain=chain.tolist(), cols=cols, objectives=objectives,
         divergent=div[sel].tolist() if div is not None else [],
-        n_divergent_draws=n_divergent_draws, log_scale=log_scale,
+        n_divergent_draws=n_divergent_draws, log_scale=log_scale, best=best_info,
     )
 
 
@@ -1414,12 +1485,16 @@ def get_draws(
     warmup_pct: int | None = Query(default=None, ge=0, le=100),
     max_draws: int = Query(default=1200, ge=50, le=5000),
     chains: str | None = Query(default=None),
+    keep_best_pct: float = Query(default=100.0, gt=0, le=100),
 ) -> DrawsResponse:
     """Row-aligned post-warmup draws (plus marginal prior samples) for the
     marginal densities and the pair plot. Pooled across chains, thinned to
     ``max_draws``; ``params`` in estimated order. A run with no draws yet returns
     empty columns and ``n_draws=0`` (priors are still sampled). ``chains``
-    restricts the pool to an include-list of chain ids (drop stuck chains)."""
+    restricts the pool to an include-list of chain ids (drop stuck chains).
+    ``keep_best_pct`` below 100 keeps only that share of the pool with the
+    highest likelihood, before thinning — a lens for the region around the best
+    draws, not a posterior."""
     store = _store()
     meta = _find_meta(store, run_id)
     if meta is None:
@@ -1437,7 +1512,7 @@ def get_draws(
         )
     all_warmup = _all_warmup(rs, warmup_pct)
     first = _first_shown_iter(rs, warmup_pct, cutoff)
-    s = _build_draws(meta, rs, first, max_draws)
+    s = _build_draws(meta, rs, first, max_draws, keep_best_pct)
     return DrawsResponse(
         run_id=run_id, warmup_pct=warmup_pct, all_warmup=all_warmup,
         warmup_cutoff=(int(meta.declared_burn_in) if all_warmup else first),
@@ -1446,6 +1521,7 @@ def get_draws(
         prior=prior, prior_density=_prior_curves(rs, params, s.cols, prior),
         divergent=s.divergent, n_divergent_draws=s.n_divergent_draws,
         log_scale=s.log_scale,
+        best=(BestDrawsModel(**asdict(s.best)) if s.best else None),
     )
 
 

@@ -1000,6 +1000,25 @@ export interface components {
             log_scale: string[];
             /** N Divergent Draws */
             n_divergent_draws?: number | null;
+            best?: components["schemas"]["BestDrawsModel"] | null;
+        };
+        /**
+         * BestDrawsModel
+         * @description The best-draws lens on a draws response: only draws with ``objective``
+         *     at or above ``cutoff`` (the ``100 - keep_pct`` percentile over the whole
+         *     retained pool of ``n_pool`` draws) were kept, ``n_kept`` of them, before
+         *     thinning. Ties at the cutoff are all kept, so ``n_kept`` can exceed
+         *     ``keep_pct`` of ``n_pool``. A lens for the region around the best draws,
+         *     not a posterior.
+         */
+        BestDrawsModel: {
+            objective: string;
+            keep_pct: number;
+            cutoff: number;
+            n_pool: number;
+            n_kept: number;
+            /** Distinct parameter vectors among the kept draws. */
+            n_distinct: number;
         };
         /**
          * FindingGroup
@@ -3284,6 +3303,7 @@ export interface operations {
                 warmup_pct?: number | null;
                 max_draws?: number;
                 chains?: string | null;
+                keep_best_pct?: number;
             };
             header?: never;
             path: {

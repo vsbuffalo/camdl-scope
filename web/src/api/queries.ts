@@ -36,8 +36,13 @@ export const qk = {
   run: (id: string) => ['run', id] as const,
   posterior: (id: string, warmupPct: WarmupSetting, chains: string) =>
     ['posterior', id, warmupPct, chains] as const,
-  draws: (id: string, warmupPct: WarmupSetting, maxDraws: number, chains: string) =>
-    ['draws', id, warmupPct, maxDraws, chains] as const,
+  draws: (
+    id: string,
+    warmupPct: WarmupSetting,
+    maxDraws: number,
+    chains: string,
+    keepBestPct: number,
+  ) => ['draws', id, warmupPct, maxDraws, chains, keepBestPct] as const,
   source: (id: string) => ['source', id] as const,
   modelRender: (id: string) => ['model-render', id] as const,
   modelGraph: (id: string) => ['model-graph', id] as const,
@@ -174,10 +179,13 @@ export function useDraws(
   warmupPct: WarmupSetting,
   maxDraws = 1200,
   chains: number[] | null = null,
+  /** Keep only this share of the draws with the highest likelihood, ranked
+   *  over the whole pool before thinning (a lens, not a posterior). */
+  keepBestPct = 100,
 ) {
   return useQuery({
-    queryKey: qk.draws(runId ?? '∅', warmupPct, maxDraws, chainKey(chains)),
-    queryFn: () => getDraws(runId as string, warmupPct, maxDraws, chains),
+    queryKey: qk.draws(runId ?? '∅', warmupPct, maxDraws, chainKey(chains), keepBestPct),
+    queryFn: () => getDraws(runId as string, warmupPct, maxDraws, chains, keepBestPct),
     enabled: Boolean(runId),
     placeholderData: (prev) => prev,
   })

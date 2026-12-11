@@ -184,10 +184,12 @@ export function getDraws(
   warmupPct: WarmupSetting,
   maxDraws = 1200,
   chains: number[] | null = null,
+  keepBestPct = 100,
 ): Promise<DrawsResponse> {
   const id = encodeURIComponent(runId)
+  const best = keepBestPct < 100 ? `&keep_best_pct=${keepBestPct}` : ''
   return getJson<DrawsResponse>(
-    `/api/runs/${id}/draws?${warmupParam(warmupPct)}max_draws=${maxDraws}${chainsParam(chains)}`,
+    `/api/runs/${id}/draws?${warmupParam(warmupPct)}max_draws=${maxDraws}${chainsParam(chains)}${best}`,
   )
 }
 

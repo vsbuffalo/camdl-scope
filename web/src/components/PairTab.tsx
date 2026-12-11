@@ -15,7 +15,12 @@ import {
   usePersistedRunSelection,
 } from '@/lib/use-persisted'
 import { cn } from '@/lib/utils'
-import { TRIM_STEPS, trimLowDraws } from '@/lib/draw-trim'
+
+// Shares of the draws the "keep best" lens steps through, ranked by
+// likelihood over every retained draw before thinning (see `_keep_best`).
+// 99 and 98 shave off a few far-off outliers; 1 is the neighbourhood of the
+// best draws the sampler found.
+const KEEP_BEST_STEPS = [1, 2, 5, 10, 25, 50, 75, 90, 95, 98, 99, 100] as const
 
 // Cap draws for the pair plot: ~N²/2 scatter panels × this many points, so keep
 // it lighter than the Posterior tab to stay responsive.
@@ -63,12 +68,15 @@ export function PairTab({
   // LogUniform coordinate on log, everything else linear. This is the escape
   // hatch when you want to read them all the same way — it forces linear.
   const [forceLinear, setForceLinear] = usePersisted('pair:force-linear', false)
-  // Share of the lowest-likelihood draws hidden from the plot, per run: a
-  // display lens for when a few far-off draws squash the rest (see draw-trim).
-  const [trimPct, setTrimPct] = usePersisted<number>(`pair:trim-low:${runId}`, 0)
+  // Share of the draws kept, best likelihood first, per run: a display lens
+  // for when far-off draws squash the rest, or to look around the best point.
+  const [keepBestPct, setKeepBestPct] = usePersisted<number>(
+    `pair:keep-best:${runId}`,
+    100,
+  )
   const run = useRun(runId)
   const chains = includedChains({ chainIds, excludedChains })
-  const draws = useDraws(runId, warmupPct, PAIR_MAX_DRAWS, chains)
+  const draws = useDraws(runId, warmupPct, PAIR_MAX_DRAWS, chains, keepBestPct)
   // Posterior summaries supply the diagonal median overlays and symbol labels.
   const posterior = usePosterior(runId, warmupPct, chains, !if2)
 
@@ -113,15 +121,20 @@ export function PairTab({
     initedRun.current = runId
   }, [groups, draws.data, runId, storedSelection, storedTargets])
 
-  const trim = useMemo(
-    () => (draws.data ? trimLowDraws(draws.data, trimPct) : null),
-    [draws.data, trimPct],
+  const keepIdx = Math.max(
+    0,
+    KEEP_BEST_STEPS.indexOf(keepBestPct as (typeof KEEP_BEST_STEPS)[number]),
   )
-  const trimIdx = TRIM_STEPS.indexOf(trimPct as (typeof TRIM_STEPS)[number])
-  const stepTrim = (dir: 1 | -1) => {
-    const i = Math.max(0, Math.min(TRIM_STEPS.length - 1, (trimIdx < 0 ? 0 : trimIdx) + dir))
-    setTrimPct(TRIM_STEPS[i])
-  }
+  const stepKeep = (dir: 1 | -1) =>
+    setKeepBestPct(
+      KEEP_BEST_STEPS[Math.max(0, Math.min(KEEP_BEST_STEPS.length - 1, keepIdx + dir))],
+    )
+  const best = draws.data?.best ?? null
+  // The lens needs a likelihood column to rank by; offer it only when the run
+  // has one (the same preference order as the server's).
+  const rankable = (draws.data?.objectives ?? []).some((o) =>
+    ['obs_ll', 'log_likelihood', 'log_posterior', 'if2_perturbed_loglik'].includes(o),
+  )
 
   const objectives = draws.data?.objectives ?? []
   // `null` means this sampler reports no divergence column at all — distinct
@@ -287,37 +300,47 @@ export function PairTab({
                 <XlimToggle value={priorXlimMode} onChange={setPriorXlimMode} if2={if2} />
               </div>
             )}
-            {trim?.objective && (
+            {(rankable || best) && (
               <div
                 className="flex items-center gap-1 font-mono text-[11px] text-faint"
-                title={`hide draws below this percentile of ${trim.objective}, pooled over the chains shown. Display only: R̂, ESS, the forest and the overlaid medians use every draw.`}
+                title="keep only this share of the draws, highest likelihood first, ranked over every retained draw of the chains shown before thinning. Display only: R̂, ESS, the forest and the overlaid medians use every draw."
               >
-                <span>hide lowest {trim.objective}</span>
+                <span>keep best</span>
                 <button
                   type="button"
-                  aria-label="hide fewer low draws"
-                  disabled={trimPct <= 0}
-                  onClick={() => stepTrim(-1)}
+                  aria-label="keep fewer, better draws"
+                  disabled={keepIdx === 0}
+                  onClick={() => stepKeep(-1)}
                   className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
                 >
                   −
                 </button>
-                <span className="w-7 text-center tabular-nums text-body">
-                  {trimPct}%
+                <span className="w-9 text-center tabular-nums text-body">
+                  {keepBestPct}%
                 </span>
                 <button
                   type="button"
-                  aria-label="hide more low draws"
-                  disabled={trimIdx === TRIM_STEPS.length - 1}
-                  onClick={() => stepTrim(1)}
+                  aria-label="keep more draws"
+                  disabled={keepIdx === KEEP_BEST_STEPS.length - 1}
+                  onClick={() => stepKeep(1)}
                   className="rounded-sm border border-line px-1.5 leading-4 text-body-dim transition-colors hover:bg-sunken disabled:opacity-40"
                 >
                   +
                 </button>
-                {trim.cutoff != null && trim.nHidden > 0 && (
+                {best && (
                   <span className="text-warn">
-                    below {trim.cutoff.toPrecision(5)}: {trim.nHidden} of{' '}
-                    {draws.data.n_draws} hidden
+                    {best.objective} ≥ {best.cutoff.toPrecision(6)}:{' '}
+                    {best.n_kept.toLocaleString()} of {best.n_pool.toLocaleString()} draws
+                    {best.n_distinct < best.n_kept && (
+                      <>
+                        {' '}
+                        ({best.n_distinct.toLocaleString()} distinct
+                        {best.n_distinct === 1 ? ' vector, repeated' : ''})
+                      </>
+                    )}
+                    {best.n_kept > PAIR_MAX_DRAWS && (
+                      <>, {draws.data.n_draws} plotted</>
+                    )}
                   </span>
                 )}
               </div>
@@ -399,7 +422,7 @@ export function PairTab({
             </p>
           )}
           <PairPlot
-            draws={trim?.draws ?? draws.data}
+            draws={draws.data}
             posterior={if2 ? undefined : posterior.data}
             params={visibleParams}
             priorXlimMode={priorXlimMode}

@@ -1131,3 +1131,35 @@ def test_if2_diagnostics_404_for_non_if2_and_unknown(tmp_path, monkeypatch):
     assert c.get("/api/runs/does-not-exist/if2-diagnostics").status_code == 404
     assert c.get("/api/runs/only-mh/if2-diagnostics").status_code == 404
     assert c.get("/api/runs/only-opt/if2-diagnostics").status_code == 404
+
+
+def test_keep_best_ranks_the_whole_pool_before_thinning(client):
+    """`keep_best_pct` keeps the draws at or above the (100 - pct)-th percentile
+    of the likelihood over EVERY retained draw, then thins. Ranking after
+    thinning would make "the best 10%" the best of an even stride, missing the
+    best draws the sampler actually visited."""
+    full = client.get(f"/api/runs/{RUN_DIR}/draws?warmup_pct=0&max_draws=5000").json()
+    assert full["best"] is None
+    ll = np.array(full["draws"]["log_likelihood"])
+    cutoff = np.percentile(ll, 90)
+
+    best = client.get(
+        f"/api/runs/{RUN_DIR}/draws?warmup_pct=0&max_draws=5000&keep_best_pct=10"
+    ).json()
+    info = best["best"]
+    assert info["objective"] == "log_likelihood"
+    assert info["n_pool"] == full["n_draws"]
+    assert info["cutoff"] == pytest.approx(cutoff)
+    assert info["n_kept"] == int((ll >= cutoff).sum()) == best["n_draws"]
+    assert min(best["draws"]["log_likelihood"]) >= cutoff
+    params = best["params"]
+    vectors = {tuple(best["draws"][p][i] for p in params) for i in range(best["n_draws"])}
+    assert info["n_distinct"] == len(vectors)
+    # Every row-aligned column survives together.
+    assert len(best["chain"]) == len(best["draws"]["log_posterior"]) == best["n_draws"]
+
+    # Thinned to a small cap, the kept rows are still drawn from the best set.
+    thin = client.get(
+        f"/api/runs/{RUN_DIR}/draws?warmup_pct=0&max_draws=50&keep_best_pct=10"
+    ).json()
+    assert min(thin["draws"]["log_likelihood"]) >= cutoff

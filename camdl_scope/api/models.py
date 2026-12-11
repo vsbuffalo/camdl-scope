@@ -135,6 +135,24 @@ class PriorCurve(BaseModel):
     y: list[float]
 
 
+class BestDrawsModel(BaseModel):
+    """The best-draws lens on a draws response: only draws with ``objective``
+    at or above ``cutoff`` (the ``100 - keep_pct`` percentile over the whole
+    retained pool of ``n_pool`` draws) were kept, ``n_kept`` of them, before
+    thinning. Ties at the cutoff are all kept, so ``n_kept`` can exceed
+    ``keep_pct`` of ``n_pool``. A lens for the region around the best draws,
+    not a posterior."""
+
+    objective: str
+    keep_pct: float
+    cutoff: float
+    n_pool: int
+    n_kept: int
+    #: Distinct parameter vectors among the kept draws (a rejecting sampler
+    #: repeats its current draw, so this can be far below ``n_kept``).
+    n_distinct: int
+
+
 class DrawsResponse(BaseModel):
     """Row-aligned post-warmup posterior draws — the substrate for proper
     statistical graphics (marginal densities, the pair/corner plot). Row ``i`` is
@@ -181,6 +199,8 @@ class DrawsResponse(BaseModel):
     # fit), a different statement from `0`; the consumer should then hide the
     # overlay control rather than claim a clean run.
     n_divergent_draws: int | None = None
+    #: Set when ``keep_best_pct`` < 100 kept only the best draws by likelihood.
+    best: BestDrawsModel | None = None
 
 
 class StreamInfo(BaseModel):
